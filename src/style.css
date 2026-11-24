@@ -130,18 +130,115 @@ h2 { font-size: 1.05rem; line-height: 1.4; }
 .ftable-supply { display: grid; place-items: center; align-content: center; gap: 12px; min-width: 0; border: 1px solid #899c90; border-radius: 8px; color: #d8e9db; font-size: .8rem; }
 .power-ring { width: 27px; height: 27px; border-radius: 50%; border: 3px solid #778a91; background: #303e3e; }
 .power-ring.lit { border-color: #92dfeb; background: #3c83a3; box-shadow: 0 0 17px #a1e6ff66; }
+.ftable-photo { position: relative; min-width: 610px; aspect-ratio: 1706 / 1280; background: #171718; border: 8px solid #252527; border-radius: 12px; overflow: hidden; }
+.ftable-backdrop { position: absolute; inset: 0; background: linear-gradient(130deg, #202022, #111113 75%); color: #dddcd5; font-family: Arial, "Microsoft YaHei", sans-serif; }
+.ftable-upper { position: absolute; top: 4%; left: 5%; right: 5%; height: 17%; display: grid; grid-template-columns: 42% 1fr; gap: 2%; }
+.ftable-bread-area { display: flex; align-items: center; justify-content: center; gap: 2%; padding: 4%; border-radius: 7px; background: #0d0e10; box-shadow: inset 0 0 0 2px #323335; }
+.ftable-nameplate { width: 26%; height: 82%; display: grid; align-content: space-around; padding: 2%; border: 2px solid #e6e2d5; background: #578bb3; font-size: clamp(5px, .65vw, 10px); line-height: 1.2; color: #f7f8f5; }
+.ftable-nameplate span { background: #e4e5df; color: #252d35; padding: 2px; }
+.ftable-bread { position: relative; width: 31%; height: 75%; border-radius: 3px; background: radial-gradient(circle, #535650 19%, transparent 25%) 0 0 / 5% 11%, #e7e8e2; box-shadow: 0 1px 3px #000; }
+.bread-channel { position: absolute; top: 46%; left: 3%; right: 3%; height: 8%; background: #c2c4bf; box-shadow: inset 0 1px 3px #8f938c; }
+.ftable-power-panel { display: grid; grid-template-rows: 25% 1fr; border: 2px solid #deddd4; padding: 1%; background: #202021; clip-path: polygon(3% 0, 97% 0, 100% 17%, 100% 83%, 97% 100%, 3% 100%, 0 83%, 0 17%); }
+.power-header { display: grid; grid-template-columns: 14% 7% 7% 7% 20% 24% 21%; background: #dfded7; color: #292929; font-size: clamp(5px, .7vw, 10px); align-items: center; text-align: center; }
+.power-contents { display: flex; align-items: center; gap: 3%; padding: 1% 4%; font-size: clamp(6px, .7vw, 11px); }
+.power-io, .power-pair { display: grid; gap: 6px; text-align: center; }
+.power-io span, .power-pair span { display: flex; align-items: center; gap: 3px; }
+.power-io i, .power-pair i { display: inline-block; width: clamp(8px, 1.3vw, 17px); aspect-ratio: 1; border-radius: 50%; border: 2px solid #c4c3b9; background: radial-gradient(circle, #15130c 20%, #af8849 25%, #6e5222 50%, #171719 54%); }
+.power-spacer { flex: 1; }
+.mode-switch, .board-power { flex: 0 0 auto; width: clamp(28px, 5vw, 66px); aspect-ratio: 1; border-radius: 50%; border: 3px solid #d6d5cb; background: radial-gradient(circle at 35% 25%, #f5f5e9, #70716d 40%, #c5c5ba 60%, #40413f 78%, #c7c8bd); box-shadow: 0 2px 5px #000; }
+.mode-switch { display: grid; place-items: center; padding: 0; min-height: 0; }
+.mode-switch:hover:not(:disabled) { background: radial-gradient(circle at 35% 25%, #f5f5e9, #70716d 40%, #c5c5ba 60%, #40413f 78%, #c7c8bd); }
+.mode-switch span { width: 55%; height: 25%; border-radius: 7px; background: linear-gradient(#d9dad3, #494b48); transition: transform 150ms ease; }
+.mode-switch.vertical span { transform: rotate(90deg); }
+@media (prefers-reduced-motion: reduce) { .mode-switch span { transition: none; } }
+.board-power { min-height: 0; padding: 0; font-size: clamp(13px, 2.5vw, 28px); color: #383e3d; line-height: 1; }
+.board-power.powered { color: #adf1ff; text-shadow: 0 0 9px #3fcfff; box-shadow: 0 0 12px #46c7ff; }
+.ftable-left-outline, .ftable-right-outline { position: absolute; top: 25%; bottom: 4%; border: 2px solid #d6d5ce; clip-path: polygon(3% 0, 97% 0, 100% 5%, 100% 95%, 97% 100%, 3% 100%, 0 95%, 0 5%); }
+.ftable-left-outline { left: 4%; width: 51%; }
+.ftable-right-outline { left: 58%; right: 4%; }
+.slot-detail { position: absolute; border-bottom: 2px solid #c9c9c2; }
+.slot-silk { position: absolute; left: 9%; right: 9%; top: -2%; height: 18%; padding: 1% 5%; background: #dddcd5; color: #19191a; text-align: center; font-size: clamp(11px, 1.6vw, 24px); letter-spacing: .1em; clip-path: polygon(0 0,100% 0,95% 100%,5% 100%); }
+.magnet { position: absolute; width: 10%; max-width: 36px; aspect-ratio: 1; border-radius: 50%; border: 2px solid #d4d3c8; background: radial-gradient(circle at 55% 55%, #a19d8b 8%, #393932 20%, #121212 40%, #6c6a5e 58%, #161616 65%); box-shadow: 0 1px 2px #000; }
+.magnet.top-left { top: 20%; left: 4%; }.magnet.top-right { top: 20%; right: 4%; }.magnet.bottom-left { bottom: 8%; left: 4%; }.magnet.bottom-right { bottom: 8%; right: 4%; }
+.slot-connector { position: absolute; top: 45%; left: 3%; width: 9%; max-width: 28px; height: 25%; border: 2px solid #dadbd1; border-radius: 3px; background: radial-gradient(circle, #bd9c55 20%, transparent 25%) 0 0 / 33% 20%, #202020; }
+.photo-slot { position: absolute; display: flex; align-items: center; justify-content: center; }
+.photo-slot .slot-button { width: 100%; height: 100%; padding: 8px; border: 2px solid transparent; background: transparent; color: #fff; opacity: 1; line-height: 1.35; }
+.photo-slot .slot-button:not(:disabled):hover, .photo-slot .slot-button:not(:disabled):focus-visible { background: #a3d5bd38; border-color: #b7e6d0; }
+.photo-slot .slot-button.installed, .photo-slot .slot-button.installed:disabled { height: 78%; width: 83%; background: #e8eae4; border: 3px solid #bac5b7; border-radius: 4px; color: #26382c; opacity: 1; box-shadow: 1px 3px 10px #0009; }
+.photo-slot .detach { position: absolute; right: 8%; bottom: 8%; background: #263b30; border-color: #c2d1c4; line-height: 1.2; }
+.photo-slot .slot-button.installed:has(.rfid-board) { width: 96%; height: 92%; background: transparent; padding: 0; border: 0; box-shadow: none; }
+.rfid-board { position: relative; width: 100%; height: 100%; overflow: hidden; border: 1px solid #afb7b0; border-radius: 4%; color: #343b3a; background: linear-gradient(145deg, #fff 0%, #e6ebe6 70%, #fafafa); box-shadow: 1px 3px 6px #0009; }
+.rfid-board-title { position: absolute; top: 2%; left: 31%; right: 4%; color: #202727; font-size: clamp(7px, .65vw, 11px); line-height: 1.2; }
+.rfid-buzzer { position: absolute; left: 4%; top: 8%; width: 13%; aspect-ratio: 1; border-radius: 50%; background: radial-gradient(circle at 40% 35%, #f3ede3 0 53%, #6d7370 56% 70%, #292e2c 74%); }
+.rfid-led { position: absolute; top: 9%; left: 22%; width: 5%; height: 7%; background: #bfc3ae; border: 1px solid #8d978c; }
+.rfid-led.lit { background: #5dff80; box-shadow: 0 0 7px #43f774; }
+.rfid-controller { position: absolute; top: 28%; left: 22%; width: 30%; height: 48%; border: 2px dashed #9ba5a0; background: repeating-linear-gradient(0deg, #e8eee7 0 5%, #cbd3ca 6% 7%); }
+.rfid-controller i { position: absolute; display: block; background: #2a3230; border: 1px solid #707a71; }
+.rfid-controller i:nth-child(1) { left: 30%; top: 26%; width: 42%; height: 42%; }
+.rfid-controller i:nth-child(2) { left: 4%; top: 10%; width: 20%; height: 18%; }
+.rfid-controller i:nth-child(3) { right: 4%; bottom: 4%; width: 18%; height: 14%; }
+.rfid-coil, .rfid-antenna, .rfid-uhf, .rfid-fingerprint, .rfid-barcode, .rfid-radio, .rfid-battery { position: absolute; right: 10%; top: 28%; width: 31%; height: 46%; }
+.rfid-coil { border: 4px double #bf7d50; border-radius: 12%; }
+.rfid-coil span, .rfid-antenna span { position: absolute; bottom: 2%; left: 2%; font-size: 6px; }
+.rfid-antenna { border: 1px solid #b0b8b0; border-radius: 12%; }.rfid-antenna b { position: absolute; left: 31%; top: 22%; font-size: clamp(12px, 2vw, 24px); transform: rotate(90deg); font-weight: normal; }
+.rfid-uhf { background: #edece4; border: 2px solid #b3b3ac; box-shadow: 0 1px 3px #777; }.rfid-uhf i { position: absolute; width: 46%; height: 24%; background: #aaa; right: -4%; top: -19%; }
+.rfid-fingerprint { background: #202525; border-radius: 12%; border: 3px solid #737b75; display: grid; place-items: center; }.rfid-fingerprint i { width: 45%; height: 55%; background: #7a8582; border-radius: 10%; }
+.rfid-barcode { background: #27312e; border: 2px solid #c2bca1; }.rfid-barcode i { display: block; width: 35%; aspect-ratio: 1; border-radius: 50%; margin: 20% auto; background: radial-gradient(circle, #111 20%, #626b66 30%, #161b1a 60%); }
+.rfid-radio { border: 1px solid #bdc8bc; background: radial-gradient(circle at 70% 25%, #ae8b40 0 8%, transparent 9%), radial-gradient(circle at 40% 65%, #302f2c 0 13%, transparent 14%); }
+.rfid-battery { border: 1px solid #a9b2aa; border-radius: 50%; }
+.rfid-pins { position: absolute; right: 0; top: 38%; width: 7%; height: 46%; background: repeating-linear-gradient(0deg,#161a18 0 9%,#d0c5a5 10% 13%); border: 3px solid #171b19; }
+.rfid-points { position: absolute; bottom: 3%; left: 34%; color: #a8893b; font-size: clamp(6px,.8vw,12px); letter-spacing: .1em; line-height: 1; }
+.rfid-buttons { position: absolute; bottom: 3%; left: 5%; font-size: clamp(8px,.8vw,12px); line-height: 1; }
 .module-list, .workflow { display: grid; gap: 8px; }
+.ftable-host { grid-column: 1 / -1; padding: 20px; }
+.ftable-host-heading { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 18px; }
+.ftable-host-heading .eyebrow { margin-bottom: 4px; }
+.host-state { color: var(--muted); font-size: .875rem; white-space: nowrap; }
+.ftable-host-content { display: grid; grid-template-columns: minmax(0, 1fr) minmax(220px, 1fr); gap: 22px; }
+.ftable-host-operation, .ftable-host-output { min-width: 0; }
+.ftable-host-output { display: grid; align-content: start; gap: 10px; }
+.host-actions { display: grid; gap: 8px; margin-top: 3px; }
+.host-actions > div { display: grid; grid-template-columns: minmax(120px, 1fr) minmax(90px, 1fr); align-items: center; gap: 12px; }
+.host-actions > div > span { font-size: .86rem; color: var(--muted); }
+.host-actions-heading { color: var(--muted); font-weight: 650; }
+.protocol-panes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.protocol-pane { min-width: 0; }
+.protocol-pane > div:first-child { display: flex; align-items: center; justify-content: space-between; gap: 5px; font-size: .85rem; }
+.protocol-pane button { padding: 3px 7px; min-height: 30px; font-size: .8rem; }
+.protocol-text { min-height: 100px; max-height: 160px; overflow: auto; padding: 8px; border: 1px solid var(--border); border-radius: 6px; background: #f8faf8; font: .8rem/1.55 var(--mono); overflow-wrap: anywhere; }
+.protocol-text p + p { margin-top: 8px; }
+.workflow h3 { margin: 0; font-size: .95rem; }
 .module-list button { display: flex; align-items: center; gap: 8px; text-align: left; font-size: .88rem; }
 .module-list small { display: block; color: var(--muted); margin-top: 2px; }
 .event-log { min-height: 45px; max-height: 140px; overflow-y: auto; padding: 8px 9px; border: 1px solid var(--border); border-radius: 7px; font-size: .85rem; color: var(--muted); }
 .event-log ol { list-style: none; padding: 0; }
 .event-log li + li { border-top: 1px solid var(--border); margin-top: 5px; padding-top: 5px; }
 
+@media (min-width: 941px) {
+  .ftable-workspace { width: min(1600px, 100%); padding: 16px clamp(16px, 2vw, 32px); }
+  .ftable-workspace .workspace-header { align-items: center; margin-bottom: 12px; }
+  .ftable-workspace .workspace-header h1 { font-size: 1.5rem; }
+  .ftable-workspace .workspace-header .eyebrow { margin-bottom: 2px; }
+  .ftable-workspace .workspace-header .subheading { margin-top: 3px; font-size: .875rem; }
+  .ftable-layout { grid-template-columns: minmax(0, 1.25fr) minmax(155px, .34fr) minmax(330px, .95fr); grid-template-rows: minmax(0, 1fr); gap: 12px; height: max(380px, calc(100dvh - 165px)); align-items: stretch; }
+  .ftable-layout > .bench-card { grid-column: 1; grid-row: 1; display: flex; flex-direction: column; min-height: 0; }
+  .ftable-layout > .controls { grid-column: 2; grid-row: 1; max-height: none; align-content: start; overflow-y: auto; gap: 8px; padding: 12px; }
+  .ftable-layout > .ftable-host { grid-column: 3; grid-row: 1; min-height: 0; overflow-y: auto; padding: 12px; }
+  .ftable-layout .card-header { padding: 10px 14px; }
+  .ftable-layout .board-scroll { flex: 1; min-height: 0; overflow: auto; display: flex; align-items: flex-start; justify-content: safe center; }
+  .ftable-layout .ftable-photo { min-width: 0; width: min(100%, calc((100dvh - 250px) * 1.333)); flex: 0 0 auto; }
+  .ftable-layout .board-footer { padding: 8px 14px; }
+  .ftable-host-heading { align-items: flex-start; flex-direction: column; gap: 6px; margin-bottom: 10px; }
+  .ftable-host-content { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+}
+
 @media (max-width: 940px) {
   .lab-layout { grid-template-columns: minmax(0, 1fr); gap: 14px; }
   .controls { max-width: 700px; }
 }
 @media (max-width: 540px) {
+  .ftable-host-content { grid-template-columns: 1fr; }
+  .ftable-host-heading { align-items: flex-start; flex-direction: column; }
   .site-header-inner { flex-wrap: wrap; gap: 7px; padding-block: 9px; }
   .site-header nav { flex-wrap: wrap; }
   .site-header nav a { padding: 6px 8px; }

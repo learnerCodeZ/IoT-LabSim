@@ -56,3 +56,14 @@ test('RFID demo reports missing tags and only reads the synthetic UID', () => {
   assert.match(readTag(state, false), /未检测到标签/)
   assert.equal(state.received, '')
 })
+
+test('all seven RFID boards can be installed and remain specific to the RFID course', () => {
+  const modules = ['low', 'reader', 'uhf', 'activeReader', 'activeTag', 'fingerprint', 'barcode'] as const
+  const state = newCourse()
+  for (const [index, module] of modules.entries()) {
+    const slot = `SL0${index + 1}T`
+    assert.equal(installModule('rfid', state, module, slot), true)
+    assert.equal(state.slots[slot], module)
+    assert.equal(installModule('zigbee', newCourse(), module, slot), false)
+  }
+})

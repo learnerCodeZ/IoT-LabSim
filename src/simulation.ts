@@ -62,23 +62,30 @@ export function stepCpu(cpu: ReturnType<typeof newCpu>) {
   cpu.pc++
 }
 
-export type Course = 'zigbee' | 'rfid'
-export type Module = 'coordinator' | 'node' | 'reader' | 'tag'
+export type Course = 'zigbee' | 'rfid' | 'sensor'
+export type Module = 'coordinator' | 'node' | 'reader' | 'tag' | 'low' | 'uhf' | 'activeReader' | 'activeTag' | 'fingerprint' | 'barcode'
 export const courseModules: Record<Course, Module[]> = {
   zigbee: ['coordinator', 'node'],
-  rfid: ['reader', 'tag'],
+  rfid: ['low', 'reader', 'uhf', 'activeReader', 'activeTag', 'fingerprint', 'barcode', 'tag'],
+  sensor: [],
 }
 
-export const slotIds = ['SL05T', 'SL03T', 'SL01T', 'SL06T', 'SL04T', 'SL08T', 'SL07T']
+export const slotIds = ['SL01T', 'SL02T', 'SL03T', 'SL04T', 'SL05T', 'SL06T', 'SL07T', 'SL08T']
 export const moduleNames: Record<Module, string> = {
   coordinator: 'ZigBee 协调器',
   node: 'ZigBee 终端节点',
-  reader: '高频 RFID 读写器',
+  reader: '13.56M 高频模块',
   tag: '13.56 MHz 标签',
+  low: '125K 低频模块',
+  uhf: '900M 超高频模块',
+  activeReader: '2.4G 有源阅读器',
+  activeTag: '2.4G 有源标签模块',
+  fingerprint: '智能指纹识别模块',
+  barcode: '智能条码识别模块',
 }
 
 export function newCourse() {
-  return { slots: {} as Record<string, Module>, power: false, network: 0, log: [] as string[], received: '' }
+  return { slots: {} as Record<string, Module>, power: false, verticalSwitch: false, network: 0, log: [] as string[], received: '' }
 }
 
 export type CourseState = ReturnType<typeof newCourse>
