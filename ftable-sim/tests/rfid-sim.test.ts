@@ -54,23 +54,20 @@ test('EM4100 64-bit Manchester encoder/decoder round-trips custom card numbers',
 
 test('Hardware slot size validation and power safety interlocks work', () => {
   const sim = new FTableSimulator()
-  // Large module rejected in small slot
-  assert.equal(sim.installModule('lf125k', 'SL01T').ok, false)
-  // Large module accepted in SL07T
-  assert.equal(sim.installModule('lf125k', 'SL07T').ok, true)
-  // Small module rejected in SL08T
+  // All RFID series modules belong to small slots SL01T-SL06T and are rejected in large slots SL07T/SL08T
+  assert.equal(sim.installModule('lf125k', 'SL07T').ok, false)
+  assert.equal(sim.installModule('lf125k', 'SL01T').ok, true)
   assert.equal(sim.installModule('rf24gTag', 'SL08T').ok, false)
-  // Small module accepted in SL01T
-  assert.equal(sim.installModule('rf24gTag', 'SL01T').ok, true)
+  assert.equal(sim.installModule('rf24gTag', 'SL02T').ok, true)
   // Power ON blocks hot-swap
   sim.setPower(true)
-  assert.equal(sim.detachSlot('SL07T').ok, false)
-  assert.equal(sim.installModule('hf1356m', 'SL08T').ok, false)
+  assert.equal(sim.detachSlot('SL01T').ok, false)
+  assert.equal(sim.installModule('hf1356m', 'SL03T').ok, false)
 })
 
 test('Scheme 2 Keil compile + J-Link flash modifies live baud rate, RS485 address, and Flash erase state', () => {
   const sim = new FTableSimulator()
-  sim.installModule('lf125k', 'SL07T')
+  sim.installModule('lf125k', 'SL01T')
   sim.setPower(true)
   sim.setSerialOpen(true)
 
@@ -83,7 +80,7 @@ test('Scheme 2 Keil compile + J-Link flash modifies live baud rate, RS485 addres
 
   // Must attach J-Link before flashing/erasing
   assert.equal(sim.eraseModuleFlash('lf125k').ok, false)
-  assert.equal(sim.attachJLink('SL07T').ok, true)
+  assert.equal(sim.attachJLink('SL01T').ok, true)
 
   // Erase makes chip blank & unresponsive
   assert.equal(sim.eraseModuleFlash('lf125k').ok, true)

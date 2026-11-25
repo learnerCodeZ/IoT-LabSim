@@ -222,13 +222,13 @@ function slotAcceptsSelected(size: 'small' | 'large'): boolean {
         </div>
       </div>
 
-      <!-- 8 个磁吸槽位主面板：左 6 小槽 + 右 2 大槽 -->
+      <!-- 8 个磁吸槽位主面板：左 6 小槽（RFID 全系列） + 右 2 大槽（预留） -->
       <div class="slots-stage">
         <!-- 左侧 6 个小模块槽位 -->
         <div class="slot-zone small-zone">
           <div class="zone-caption">
             <span>小模块槽位区 (SL01T – SL06T)</span>
-            <small>适配 2.4G 有源标签 / 步进电机执行器</small>
+            <small>RFID 自动识别全系列 & 执行器均吸附于此</small>
           </div>
           <div class="small-grid">
             <div
@@ -272,7 +272,10 @@ function slotAcceptsSelected(size: 'small' | 'large'): boolean {
                     <span class="fw-pill" :class="{ blank: !state.modules[state.slots[slot.id]!].flashed, custom: state.modules[state.slots[slot.id]!].isCustomFirmware }">
                       {{ state.modules[state.slots[slot.id]!].firmwareVersion }}
                     </span>
-                    <span class="addr-pill">{{ bytesToHex(state.modules[state.slots[slot.id]!].firmwareConfig.rs485Addr.slice(2), ':') }}</span>
+                    <span class="addr-pill">
+                      {{ bytesToHex(state.modules[state.slots[slot.id]!].firmwareConfig.rs485Addr.slice(2), ':') }} ·
+                      {{ state.modules[state.slots[slot.id]!].firmwareConfig.baudRate }}
+                    </span>
                   </div>
 
                   <div class="board-stage-center">
@@ -319,111 +322,8 @@ function slotAcceptsSelected(size: 'small' | 'large'): boolean {
                         class="beep-wave"
                         :style="{ left: MODULES[state.slots[slot.id]!].hotspots.buzzer.x + '%', top: MODULES[state.slots[slot.id]!].hotspots.buzzer.y + '%' }"
                       ></span>
-                    </div>
-                  </div>
 
-                  <div class="board-overlay-actions" @click.stop>
-                    <button
-                      type="button"
-                      class="mini-btn"
-                      :class="{ active: state.jlinkAttachedSlot === slot.id }"
-                      title="连接/断开 J-Link 20P 调试排线"
-                      @click="toggleJLink(slot.id)"
-                    >J-Link</button>
-                    <button
-                      type="button"
-                      class="mini-btn"
-                      title="打开源码与烧录器"
-                      @click="emit('open-flasher', state.slots[slot.id]!)"
-                    >源码</button>
-                    <button
-                      type="button"
-                      class="mini-btn danger"
-                      :disabled="state.power"
-                      title="断电后可拆下模块"
-                      @click="handleDetach(slot.id)"
-                    >拆</button>
-                  </div>
-                </div>
-              </template>
-              <div v-else class="empty-slot-hint">
-                <span v-if="slotAcceptsSelected('small')">点击吸附至此</span>
-                <span v-else>空槽</span>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <!-- 右侧 2 个大模块槽位 -->
-        <div class="slot-zone large-zone">
-          <div class="zone-caption">
-            <span>大模块槽位区 (SL07T – SL08T)</span>
-            <small>适配 6 大自动识别阅读器</small>
-          </div>
-          <div class="large-stack">
-            <div
-              v-for="slot in rightSlots"
-              :key="slot.id"
-              class="mag-slot large-slot"
-              :class="{
-                occupied: Boolean(state.slots[slot.id]),
-                'can-drop': slotAcceptsSelected('large') && !state.power,
-                'wrong-drop': selectedModule && !slotAcceptsSelected('large') && !state.power,
-                'jlink-linked': state.jlinkAttachedSlot === slot.id,
-              }"
-              @dragover.prevent
-              @drop.prevent="handleDrop($event, slot.id)"
-              @click="handleSlotClick(slot.id)"
-            >
-              <div class="slot-silk-bar">
-                <span class="slot-id">{{ slot.id }}</span>
-                <span class="slot-tag">LARGE · 10P 磁吸</span>
-              </div>
-
-              <i class="mag-post tl"></i><i class="mag-post tr"></i>
-              <i class="mag-post bl"></i><i class="mag-post br"></i>
-
-              <template v-if="state.slots[slot.id]">
-                <div class="installed-board large-board">
-                  <!-- 顶部信息条（位于主板上方，不遮挡真实板卡丝印） -->
-                  <div class="board-overlay-top">
-                    <span class="fw-pill" :class="{ blank: !state.modules[state.slots[slot.id]!].flashed, custom: state.modules[state.slots[slot.id]!].isCustomFirmware }">
-                      {{ state.modules[state.slots[slot.id]!].firmwareVersion }}
-                    </span>
-                    <span class="addr-pill">
-                      {{ bytesToHex(state.modules[state.slots[slot.id]!].firmwareConfig.rs485Addr.slice(2), ':') }} ·
-                      {{ state.modules[state.slots[slot.id]!].firmwareConfig.baudRate }}
-                    </span>
-                  </div>
-
-                  <div class="board-stage-center">
-                    <div class="board-canvas">
-                      <img
-                        :src="MODULES[state.slots[slot.id]!].image!"
-                        :alt="MODULES[state.slots[slot.id]!].name"
-                        class="board-photo"
-                      />
-
-                      <!-- POWER LED -->
-                      <span
-                        class="pcb-led pwr-led"
-                        :class="{ on: isModuleLit(state.slots[slot.id]!) }"
-                        :style="{ left: MODULES[state.slots[slot.id]!].hotspots.powerLed.x + '%', top: MODULES[state.slots[slot.id]!].hotspots.powerLed.y + '%' }"
-                      ></span>
-                      <!-- TX/RX LED -->
-                      <span
-                        class="pcb-led act-led"
-                        :class="{ on: isTxActive(state.slots[slot.id]!) }"
-                        :style="{ left: MODULES[state.slots[slot.id]!].hotspots.activityLed.x + '%', top: MODULES[state.slots[slot.id]!].hotspots.activityLed.y + '%' }"
-                      ></span>
-                      <!-- 蜂鸣器声波 -->
-                      <span
-                        v-if="isBeeping(state.slots[slot.id]!)"
-                        class="beep-wave"
-                        :style="{ left: MODULES[state.slots[slot.id]!].hotspots.buzzer.x + '%', top: MODULES[state.slots[slot.id]!].hotspots.buzzer.y + '%' }"
-                      ></span>
-
-                      <!-- 射频场/扫码补光/指纹光学区动态叠加 -->
+                      <!-- 射频场 / 扫码补光 / 指纹光学感应区动态叠加 -->
                       <div
                         v-if="MODULES[state.slots[slot.id]!].hotspots.senseZone"
                         class="sense-zone"
@@ -456,36 +356,72 @@ function slotAcceptsSelected(size: 'small' | 'large'): boolean {
 
                       <!-- J-Link 20P 排线已连接视觉指示 -->
                       <div v-if="state.jlinkAttachedSlot === slot.id" class="jlink-ribbon-tag">
-                        <span>J-Link 20P 已连 U14</span>
+                        <span>J-Link U14</span>
                       </div>
                     </div>
                   </div>
 
-                  <!-- 底部按钮 -->
                   <div class="board-overlay-actions" @click.stop>
                     <button
                       type="button"
                       class="mini-btn"
                       :class="{ active: state.jlinkAttachedSlot === slot.id }"
+                      title="连接/断开 J-Link 20P 调试排线"
                       @click="toggleJLink(slot.id)"
-                    >{{ state.jlinkAttachedSlot === slot.id ? '断开 J-Link' : '接 J-Link' }}</button>
+                    >{{ state.jlinkAttachedSlot === slot.id ? '断 J-Link' : 'J-Link' }}</button>
                     <button
                       type="button"
                       class="mini-btn"
+                      title="打开源码与烧录器"
                       @click="emit('open-flasher', state.slots[slot.id]!)"
-                    >代码/烧录</button>
+                    >源码</button>
                     <button
                       type="button"
                       class="mini-btn danger"
                       :disabled="state.power"
+                      title="断电后可拆下模块"
                       @click="handleDetach(slot.id)"
-                    >拆下</button>
+                    >拆</button>
                   </div>
                 </div>
               </template>
-              <div v-else class="empty-slot-hint large-empty">
-                <strong v-if="slotAcceptsSelected('large')">点击将【{{ MODULES[selectedModule!].shortName }}】吸附至 {{ slot.id }}</strong>
-                <span v-else>将下方自动识别阅读器拖入或点击选中后吸附至此</span>
+              <div v-else class="empty-slot-hint">
+                <strong v-if="slotAcceptsSelected('small')">点击吸附【{{ MODULES[selectedModule!].shortName }}】</strong>
+                <span v-else>空槽 · 拖入或点选模块吸附</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 右侧 2 个大模块槽位（RFID 暂不涉及，预留扩展） -->
+        <div class="slot-zone large-zone">
+          <div class="zone-caption">
+            <span>大槽区 (SL07T – SL08T)</span>
+            <small>预留槽位</small>
+          </div>
+          <div class="large-stack">
+            <div
+              v-for="slot in rightSlots"
+              :key="slot.id"
+              class="mag-slot large-slot reserved-slot"
+              :class="{
+                'wrong-drop': selectedModule && !slotAcceptsSelected('large') && !state.power,
+              }"
+              @dragover.prevent
+              @drop.prevent="handleDrop($event, slot.id)"
+              @click="handleSlotClick(slot.id)"
+            >
+              <div class="slot-silk-bar">
+                <span class="slot-id">{{ slot.id }}</span>
+                <span class="slot-tag">LARGE · 预留</span>
+              </div>
+
+              <i class="mag-post tl"></i><i class="mag-post tr"></i>
+              <i class="mag-post bl"></i><i class="mag-post br"></i>
+
+              <div class="empty-slot-hint large-empty reserved-hint">
+                <span>大尺寸扩展槽位</span>
+                <small>自动识别系列暂未涉及<br />（后续开发板/网关预留）</small>
               </div>
             </div>
           </div>
@@ -522,7 +458,7 @@ function slotAcceptsSelected(size: 'small' | 'large'): boolean {
       <!-- Tab 1: 硬件模块库 -->
       <div v-if="drawerTab === 'modules'" class="module-drawer">
         <div class="module-group">
-          <div class="group-title">大槽模块 · 自动识别阅读器（装入 SL07T / SL08T）</div>
+          <div class="group-title">自动识别阅读器模块（6 块 · 装入小槽 SL01T – SL06T）</div>
           <div class="module-cards">
             <button
               v-for="id in largeModules"
@@ -544,7 +480,7 @@ function slotAcceptsSelected(size: 'small' | 'large'): boolean {
         </div>
 
         <div class="module-group">
-          <div class="group-title">小槽模块 · 有源标签 & 执行器（装入 SL01T – SL06T）</div>
+          <div class="group-title">配套有源标签 & 执行器（2 块 · 装入小槽 SL01T – SL06T）</div>
           <div class="module-cards small-cards">
             <div
               v-for="id in smallModules"

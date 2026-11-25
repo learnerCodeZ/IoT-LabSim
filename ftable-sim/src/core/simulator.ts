@@ -560,8 +560,8 @@ export class FTableSimulator {
     if (spec.slotSize !== slot.size) {
       const msg =
         spec.slotSize === 'large'
-          ? `机械尺寸不符：【${spec.name}】为大尺寸模块，请吸附至右侧大槽位 SL07T 或 SL08T。`
-          : `机械尺寸不符：【${spec.name}】为小尺寸模块，请吸附至左侧小槽位 SL01T ~ SL06T。`
+          ? `机械尺寸不符：【${spec.name}】为大槽模块，请吸附至右侧大槽位 SL07T 或 SL08T。`
+          : `机械尺寸不符：【${spec.name}】为小槽模块，请吸附至左侧小槽位 SL01T ~ SL06T（右侧 SL07T/SL08T 为大尺寸开发板预留槽，RFID 系列暂未涉及）。`
       this.addEvent('warn', msg)
       return { ok: false, message: msg }
     }
