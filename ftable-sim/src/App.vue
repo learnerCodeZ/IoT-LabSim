@@ -2,6 +2,12 @@
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { CHAPTERS, EXPERIMENTS, MODULES, getExperimentById, type ChapterId, type ModuleId } from './core/catalog'
 import { VALID_BAUD_RATES } from './core/firmware'
+import {
+  clearSavedWorkspace,
+  createDefaultUiState,
+  loadSavedWorkspace,
+  saveWorkspace,
+} from './core/persistence'
 import { FTableSimulator, createInitialBenchState } from './core/simulator'
 import FTableWorkbench from './components/FTableWorkbench.vue'
 import ProtocolAnalyzer from './components/ProtocolAnalyzer.vue'
@@ -14,14 +20,19 @@ import HostRf24g from './components/host/HostRf24g.vue'
 import HostBarcode from './components/host/HostBarcode.vue'
 import HostFingerprint from './components/host/HostFingerprint.vue'
 
-const state = reactive(createInitialBenchState())
+const restored = loadSavedWorkspace()
+const initialUi = restored?.ui ?? createDefaultUiState()
+
+const state = reactive(restored?.bench ?? createInitialBenchState())
 const sim = new FTableSimulator(state)
 
-const activeChapter = ref<ChapterId>('lf125k')
-const activeExpId = ref<string>('lf-1')
-const rightTab = ref<'host' | 'protocol' | 'flasher' | 'guide'>('host')
-const flasherModule = ref<ModuleId>('lf125k')
+const activeChapter = ref<ChapterId>(initialUi.activeChapter)
+const activeExpId = ref<string>(initialUi.activeExpId)
+const rightTab = ref<'host' | 'protocol' | 'flasher' | 'guide'>(initialUi.rightTab)
+const flasherModule = ref<ModuleId>(initialUi.flasherModule)
+const resetEpoch = ref(0)
 const nowTick = ref(Date.now())
+const lastSavedLabel = ref(restored ? '已从本地存档恢复' : '自动存档已开启')
 
 const toast = ref<{ level: 'ok' | 'warn' | 'error' | 'info'; text: string } | null>(null)
 let toastTimer: ReturnType<typeof setTimeout> | null = null
@@ -56,6 +67,27 @@ function handleQuickSetup() {
   notify('ok', `已一键装配并连接实验 ${activeExperiment.value.code}《${activeExperiment.value.title}》`)
 }
 
+function persistNow() {
+  const saved = saveWorkspace(state, {
+    activeChapter: activeChapter.value,
+    activeExpId: activeExpId.value,
+    rightTab: rightTab.value,
+    flasherModule: flasherModule.value,
+  })
+  if (saved) {
+    lastSavedLabel.value = `已存档 ${new Date().toTimeString().slice(0, 8)}`
+  }
+}
+
+function handleFactoryReset() {
+  clearSavedWorkspace()
+  sim.resetToFactory()
+  resetEpoch.value += 1
+  flasherModule.value = activeExperiment.value.requiredModules[0]
+  persistNow()
+  notify('ok', '已恢复出厂设置：所有模块固件、槽位、卡片存储与串口均已还原正常！')
+}
+
 function openFlasherFor(modId: ModuleId) {
   flasherModule.value = modId
   rightTab.value = 'flasher'
@@ -77,10 +109,22 @@ const baudMismatchWarn = computed(() => {
 
 let tickHandle: ReturnType<typeof setInterval> | null = null
 let uhfHandle: ReturnType<typeof setInterval> | null = null
+let saveTimer: ReturnType<typeof setTimeout> | null = null
+
+function scheduleSave() {
+  if (saveTimer) clearTimeout(saveTimer)
+  saveTimer = setTimeout(persistNow, 220)
+}
+
+watch([() => state, activeChapter, activeExpId, rightTab, flasherModule], scheduleSave, { deep: true })
 
 onMounted(() => {
-  // 首次打开自动做一次 1.1 示范提示，或直接让台面处于待装配状态（这里默认帮装好 1.1 但留待用户点击上电或一键体验）
-  sim.addEvent('info', '欢迎使用 SeaIOT-FTable-02 自动识别仿真实验平台！点击右上角【一键装配本实验】或手动拖入模块开始。')
+  if (restored) {
+    notify('info', '已恢复上次关闭前的实验台状态与固件配置；如需重来可随时点右上角【恢复出厂】。')
+  } else {
+    sim.addEvent('info', '欢迎使用 SeaIOT-FTable-02 自动识别仿真实验平台！点击右上角【一键装配本实验】或手动拖入模块开始。')
+  }
+  window.addEventListener('beforeunload', persistNow)
   tickHandle = setInterval(() => {
     nowTick.value = Date.now()
   }, 160)
@@ -90,6 +134,9 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  persistNow()
+  window.removeEventListener('beforeunload', persistNow)
+  if (saveTimer) clearTimeout(saveTimer)
   if (tickHandle) clearInterval(tickHandle)
   if (uhfHandle) clearInterval(uhfHandle)
 })
@@ -128,12 +175,21 @@ onUnmounted(() => {
         <button type="button" class="btn-setup" @click="handleQuickSetup">
           ⚡ 一键装配本实验
         </button>
+        <button
+          type="button"
+          class="btn-factory-reset"
+          title="将所有模块固件、槽位、卡片数据和串口恢复到最初出厂状态"
+          @click="handleFactoryReset"
+        >
+          ↺ 恢复出厂
+        </button>
       </div>
     </header>
 
     <!-- 主工作区：左硬件底座 + 右上位机/协议/烧录/指导书 -->
     <main class="studio-grid">
       <FTableWorkbench
+        :key="'bench-' + resetEpoch"
         :sim="sim"
         :state="state"
         :active-chapter="activeChapter"
@@ -171,7 +227,7 @@ onUnmounted(() => {
             </button>
           </div>
           <span v-if="baudMismatchWarn" class="baud-warn">⚠ {{ baudMismatchWarn }}</span>
-          <span v-else class="serial-mode-tag">总线：{{ state.busMode }} ({{ state.busMode === 'RS485' ? '0x1F' : '0x1E' }})</span>
+          <span v-else class="serial-mode-tag">{{ lastSavedLabel }} · {{ state.busMode }}</span>
         </div>
 
         <!-- 右侧 4 功能标签页 -->
@@ -191,7 +247,7 @@ onUnmounted(() => {
         </div>
 
         <!-- 右侧面板内容区 -->
-        <div class="right-body">
+        <div class="right-body" :key="'host-' + resetEpoch">
           <template v-if="rightTab === 'host'">
             <HostLf125k v-if="activeChapter === 'lf125k'" :sim="sim" :state="state" :exp-id="activeExpId" />
             <HostHf1356m v-else-if="activeChapter === 'hf1356m'" :sim="sim" :state="state" :exp-id="activeExpId" />

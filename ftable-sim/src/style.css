@@ -148,6 +148,24 @@ button, input, select, textarea {
   filter: brightness(1.08);
 }
 
+.btn-factory-reset {
+  background: rgba(255, 255, 255, 0.08);
+  color: #e2e8f0;
+  border: 1px solid #475569;
+  border-radius: 7px;
+  padding: 6px 11px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: 0.15s;
+}
+
+.btn-factory-reset:hover {
+  background: rgba(239, 68, 68, 0.2);
+  border-color: #f87171;
+  color: #fecaca;
+}
+
 /* ============ Studio Two-Column Layout ============ */
 .studio-grid {
   flex: 1;

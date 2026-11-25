@@ -693,6 +693,13 @@ export class FTableSimulator {
     this.addEvent('ok', `已一键完成实验 ${exp.code}《${exp.title}》的硬件装配、上电与串口连接。`)
   }
 
+  /** 一键恢复出厂设置：还原全部模块固件、槽位、卡片存储、钱包、白名单与总线配置 */
+  public resetToFactory() {
+    const fresh = createInitialBenchState()
+    Object.assign(this.state, fresh)
+    this.addEvent('ok', '已恢复出厂默认设置：所有模块固件、槽位、卡片数据与串口参数均已还原。')
+  }
+
   // ============ 2. 方案二：J-Link 连接、源码编译、烧录与擦除 ============
 
   public attachJLink(slotId: string | null): { ok: boolean; message: string } {

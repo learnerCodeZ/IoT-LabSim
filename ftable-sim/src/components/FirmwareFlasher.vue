@@ -31,6 +31,17 @@ watch(
   },
 )
 
+watch(
+  () => props.state.modules[props.targetModule].firmwareCode,
+  (code) => {
+    if (code !== editorCode.value) {
+      editorCode.value = code
+      buildLogs.value = []
+      buildOk.value = null
+    }
+  },
+)
+
 const runtime = computed(() => props.state.modules[props.targetModule])
 const installedSlot = computed(() => props.sim.findModuleSlot(props.targetModule))
 const isJLinkConnected = computed(

@@ -12,6 +12,7 @@ import {
   uint32ToBytes,
 } from '../src/core/protocol.ts'
 import { compileFirmwareSource } from '../src/core/firmware.ts'
+import { createDefaultUiState, hydrateWorkspace, serializeWorkspace } from '../src/core/persistence.ts'
 import { FTableSimulator } from '../src/core/simulator.ts'
 import { EXPERIMENTS, MODULES } from '../src/core/catalog.ts'
 
@@ -181,4 +182,45 @@ test('All 6 RFID/ID modules execute full protocol workflows end-to-end', () => {
 
   // Catalog completeness: 31 official RFID experiments
   assert.equal(EXPERIMENTS.length, 31)
+})
+
+test('Workspace persistence round-trips custom firmware/cards and resetToFactory restores clean defaults', () => {
+  const sim = new FTableSimulator()
+  sim.quickSetupExperiment('lf-5')
+  sim.attachJLink('SL01T')
+
+  // Customize firmware & encrypt card & spend barcode balance
+  const customCode = MODULES.lf125k.defaultFirmwareCode.replace('57600', '115200')
+  assert.equal(sim.flashModuleFirmware('lf125k', customCode).ok, true)
+  sim.state.barcodeBalanceFen = 4200
+  sim.state.fpDatabase[9] = { owner: '测试员', sig: 'FP-SIG-TEST' }
+
+  const ui = createDefaultUiState()
+  ui.activeChapter = 'fingerprint'
+  ui.activeExpId = 'fp-3'
+  ui.rightTab = 'flasher'
+
+  const json = serializeWorkspace(sim.state, ui)
+  const restored = hydrateWorkspace(json)
+  assert.ok(restored)
+  assert.equal(restored.ui.activeChapter, 'fingerprint')
+  assert.equal(restored.ui.activeExpId, 'fp-3')
+  assert.equal(restored.bench.slots.SL01T, 'lf125k')
+  assert.equal(restored.bench.modules.lf125k.firmwareConfig.baudRate, 115200)
+  assert.equal(restored.bench.modules.lf125k.isCustomFirmware, true)
+  assert.equal(restored.bench.barcodeBalanceFen, 4200)
+  assert.equal(restored.bench.fpDatabase[9]?.owner, '测试员')
+  assert.ok(restored.bench.protocolLogs.every((l) => !l.hex || Boolean(l.segments)))
+
+  // Tampered/corrupted JSON safely returns null instead of throwing
+  assert.equal(hydrateWorkspace('{not-json'), null)
+
+  // Global factory reset restores all modules, slots, balances, and databases
+  sim.resetToFactory()
+  assert.equal(sim.state.power, false)
+  assert.equal(sim.state.slots.SL01T, null)
+  assert.equal(sim.state.modules.lf125k.firmwareConfig.baudRate, 57600)
+  assert.equal(sim.state.modules.lf125k.isCustomFirmware, false)
+  assert.equal(sim.state.barcodeBalanceFen, 12900)
+  assert.equal(sim.state.fpDatabase[9], undefined)
 })
