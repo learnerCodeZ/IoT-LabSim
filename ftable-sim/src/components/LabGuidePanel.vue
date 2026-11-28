@@ -2,15 +2,22 @@
 import { computed } from 'vue'
 import { MODULES, type ExperimentSpec } from '../core/catalog'
 import type { BenchSnapshot } from '../core/simulator'
+import { EXPERIMENT_SOURCE_LINKS, type SourceAnchor } from '../core/sourceCatalog'
 
 const props = defineProps<{
   experiment: ExperimentSpec
   state: BenchSnapshot
 }>()
 
+const emit = defineEmits<{
+  (e: 'open-source', anchor: SourceAnchor): void
+}>()
+
 const doneCount = computed(() =>
   props.experiment.steps.filter((s) => props.state.completedSteps[s.id]).length,
 )
+
+const sourceLinks = computed(() => EXPERIMENT_SOURCE_LINKS[props.experiment.id] ?? [])
 </script>
 
 <template>
@@ -29,6 +36,19 @@ const doneCount = computed(() =>
         <span v-for="id in experiment.requiredModules" :key="id" class="req-chip">
           {{ MODULES[id].name }}（{{ MODULES[id].slotSize === 'large' ? '大槽' : '小槽' }}）
         </span>
+      </div>
+
+      <div v-if="sourceLinks.length" class="req-modules guide-source-row">
+        <strong>核心源码入口：</strong>
+        <button
+          v-for="link in sourceLinks"
+          :key="link.moduleId + link.file + (link.funcName ?? '')"
+          type="button"
+          class="source-link-chip"
+          @click="emit('open-source', link)"
+        >
+          📖 {{ link.label }}
+        </button>
       </div>
     </div>
 

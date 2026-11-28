@@ -77,7 +77,7 @@ export const MODULES: Record<ModuleId, ModuleSpec> = {
     image: '/assets/mod-125k.png',
     defaultAddr: [0x00, 0x00, 0x03, 0x01],
     defaultBaud: 57600,
-    mcu: 'STM32F103RCT6',
+    mcu: 'STM32F103CBT6',
     chipDesc: 'SL-RFMOD T08ID · 125 kHz 铜线圈天线',
     firmwareHexName: '125K低频识别例程.hex',
     category: 'reader',
@@ -90,23 +90,23 @@ export const MODULES: Record<ModuleId, ModuleSpec> = {
       senseZone: { x: 56, y: 14, w: 30, h: 58, label: '125K 线圈感应区' },
       jlinkPort: { x: 92, y: 51 },
     },
-    defaultFirmwareCode: `/* 125K 低频识别模块固件 - main.c / protocal.h (Keil MDK5) */
+    defaultFirmwareCode: `/* 125K 低频识别模块固件 - 教学简化视图 (实板 Keil: STM32F103CB · USER/common.h + protocal.c) */
 #include "stm32f10x.h"
+#include "common.h"
 #include "protocal.h"
-#include "rfmod.h"
 #include "t55xx.h"
 
 /* ===== 可在线修改并重新编译烧录的固件宏定义 ===== */
-#define MODULE_RS485_ADDR_H   0x03     // 识别系列高字节固定 0x03
-#define MODULE_RS485_ADDR_L   0x01     // 低频模块默认地址 0x01 (00 00 03 01)
-#define USART1_BAUDRATE       57600    // 串口通信波特率 (9600/19200/57600/115200)
-#define ANTENNA_AUTO_ON       0        // 上电自动开天线 (0:关闭待指令 1:自动打开)
+#define MODULE_RS485_ADDR_H   0x03     // 对应实板 DEVICE_485_ADD3 (识别系列固定 0x03)
+#define MODULE_RS485_ADDR_L   0x01     // 对应实板 DEVICE_485_ADD4 (默认 00 00 03 01)
+#define USART1_BAUDRATE       57600    // 对应实板 Uart1Init(57600) (9600/19200/38400/57600/115200)
+#define ANTENNA_AUTO_ON       0        // 上电自动开天线 (0:关闭待 0x0C 0x19 指令 1:自动打开)
 #define BEEP_ON_SUCCESS       1        // 读卡/指令成功蜂鸣提示 (1:开启 0:静音)
 #define T5557_DEFAULT_PWD     0x01020304 // T5557 默认 4 字节加密密码
 
 int main(void) {
     SystemInit();
-    USART1_Init(USART1_BAUDRATE);      // 初始化 RS485/RS232 串口
+    Uart1Init(USART1_BAUDRATE);        // 初始化 RS485/RS232 串口
     RFMOD_Init();                      // 初始化 SL-RFMOD 125K 射频芯片
     if (ANTENNA_AUTO_ON) RFMOD_AntennaOn();
     while (1) {
@@ -123,7 +123,7 @@ int main(void) {
     image: '/assets/mod-1356m.png',
     defaultAddr: [0x00, 0x00, 0x03, 0x02],
     defaultBaud: 57600,
-    mcu: 'STM32F103RCT6',
+    mcu: 'STM32F103CBT6',
     chipDesc: 'NXP CLRC632 · ISO14443A / ISO15693 双协议',
     firmwareHexName: '13.56M高频识别例程.hex',
     category: 'reader',
@@ -136,26 +136,26 @@ int main(void) {
       senseZone: { x: 52, y: 20, w: 31, h: 48, label: '13.56M PCB 天线区' },
       jlinkPort: { x: 92, y: 50 },
     },
-    defaultFirmwareCode: `/* 13.56M 高频识别模块固件 - CLRC632 双协议栈 (Keil MDK5) */
+    defaultFirmwareCode: `/* 13.56M 高频识别模块固件 - 教学简化视图 (实板 Keil: STM32F103CB · rc632.c + protocal.c) */
 #include "stm32f10x.h"
-#include "clrc632.h"
-#include "iso14443a.h"
-#include "iso15693.h"
+#include "common.h"
+#include "rc632.h"
+#include "protocal.h"
 
 /* ===== 可在线修改并重新编译烧录的固件宏定义 ===== */
-#define MODULE_RS485_ADDR_H   0x03     // 识别系列高字节
-#define MODULE_RS485_ADDR_L   0x02     // 高频模块默认地址 0x02 (00 00 03 02)
+#define MODULE_RS485_ADDR_H   0x03     // 对应实板 DEVICE_485_ADD3
+#define MODULE_RS485_ADDR_L   0x02     // 对应实板 DEVICE_485_ADD4 (默认 00 00 03 02)
 #define USART1_BAUDRATE       57600    // 串口波特率
 #define ANTENNA_AUTO_ON       0        // 上电自动开射频场 (0:关闭 1:开启)
-#define DEFAULT_HF_PROTOCOL   1        // 默认协议 (1:ISO14443A  2:ISO15693)
+#define DEFAULT_HF_PROTOCOL   2        // 默认协议 (1:ISO15693  2:ISO14443A，与 0x0C 0x99 一致)
 #define BEEP_ON_SUCCESS       1        // 刷卡成功蜂鸣器开关 (1:开 0:关)
-#define PARKING_RATE_PER_MIN  2        // 停车收费标准 (元/分钟)
+#define PARKING_RATE_PER_MIN  2        // 演示停车费率(元/分；实板在 C# 上位机 14443AEtcApp 计算)
 
 int main(void) {
     SystemInit();
-    USART1_Init(USART1_BAUDRATE);
-    CLRC632_Init(DEFAULT_HF_PROTOCOL);
-    if (ANTENNA_AUTO_ON) CLRC632_RFOn();
+    Uart1Init(USART1_BAUDRATE);
+    PCD_cfg_iso_type(DEFAULT_HF_PROTOCOL == 1 ? '1' : 'A');
+    if (ANTENNA_AUTO_ON) PCD_AntennaON();
     while (1) {
         HF_ProtocolTask(MODULE_RS485_ADDR_H, MODULE_RS485_ADDR_L);
     }
@@ -170,7 +170,7 @@ int main(void) {
     image: '/assets/mod-900m.png',
     defaultAddr: [0x00, 0x00, 0x03, 0x03],
     defaultBaud: 57600,
-    mcu: 'STM32F103RCT6',
+    mcu: 'STM32F103CBT6',
     chipDesc: 'UHF Gen2 EPC C1G2 · 陶瓷圆极化天线',
     firmwareHexName: '900M超高频识别例程.hex',
     category: 'reader',
@@ -183,14 +183,14 @@ int main(void) {
       senseZone: { x: 51, y: 42, w: 32, h: 48, label: '900M 陶瓷天线区' },
       jlinkPort: { x: 92, y: 50 },
     },
-    defaultFirmwareCode: `/* 900M 超高频识别模块固件 - EPC Gen2 协议栈 (Keil MDK5) */
+    defaultFirmwareCode: `/* 900M 超高频识别模块固件 - 教学简化视图 (实板 Keil: STM32F103CB · RLM 基带 + protocal.c) */
 #include "stm32f10x.h"
-#include "uhf_reader.h"
+#include "common.h"
 #include "protocal.h"
 
 /* ===== 可在线修改并重新编译烧录的固件宏定义 ===== */
-#define MODULE_RS485_ADDR_H   0x03     // 识别系列高字节
-#define MODULE_RS485_ADDR_L   0x03     // 超高频默认地址 0x03 (00 00 03 03)
+#define MODULE_RS485_ADDR_H   0x03     // 对应实板 DEVICE_485_ADD3
+#define MODULE_RS485_ADDR_L   0x03     // 对应实板 DEVICE_485_ADD4 (默认 00 00 03 03)
 #define USART1_BAUDRATE       57600    // 串口波特率
 #define UHF_DEFAULT_POWER_DBM 20       // 默认发射功率 (5 ~ 26 dBm)
 #define UHF_MIN_READ_POWER    8        // 可可靠识别的最小发射功率阈值 (dBm)
@@ -198,7 +198,7 @@ int main(void) {
 
 int main(void) {
     SystemInit();
-    USART1_Init(USART1_BAUDRATE);
+    Uart1Init(USART1_BAUDRATE);
     UHF_SetPower(UHF_DEFAULT_POWER_DBM);
     while (1) {
         UHF_ProtocolTask(MODULE_RS485_ADDR_H, MODULE_RS485_ADDR_L);
@@ -214,12 +214,12 @@ int main(void) {
     image: '/assets/mod-24g-reader.png',
     defaultAddr: [0x00, 0x00, 0x03, 0x04],
     defaultBaud: 57600,
-    mcu: 'STM32F103 + nRF24LE1',
-    chipDesc: 'Nordic nRF24LE1 · 2.4GHz SMA 胶棒天线',
+    mcu: 'STM32F103CBT6 + nRF24LE1',
+    chipDesc: 'STM32F103CB 串口透传 + Nordic nRF24LE1 无线 SoC',
     firmwareHexName: '2.4G有源阅读器例程.hex',
     category: 'reader',
     accentColor: '#7c3aed',
-    summary: '通过串口转发模式(0x0B/0x83)与 2.4G 有源标签无线通信，读写参数/EEPROM 并远程控制声光。',
+    summary: '双 MCU 架构（STM32 做串口透传、nRF24LE1 处理 2.4G 协议与无线转发 0x0B/0x83），读写有源标签参数/EEPROM 并控制声光。',
     hotspots: {
       powerLed: { x: 16, y: 45 },
       activityLed: { x: 18, y: 29 },
@@ -227,23 +227,24 @@ int main(void) {
       senseZone: { x: 40, y: 2, w: 32, h: 25, label: '2.4G 射频天线' },
       jlinkPort: { x: 91, y: 72 },
     },
-    defaultFirmwareCode: `/* 2.4G 微波有源阅读器固件 - STM32 + nRF24LE1 (Keil MDK5) */
+    defaultFirmwareCode: `/* 2.4G 有源阅读器固件 - 教学视图 (实板双MCU: STM32F103CB 串口透传 + nRF24LE1 reader.c) */
 #include "stm32f10x.h"
 #include "nrf24le1.h"
 #include "protocal.h"
 
 /* ===== 可在线修改并重新编译烧录的固件宏定义 ===== */
-#define MODULE_RS485_ADDR_H   0x03     // 识别系列高字节
-#define MODULE_RS485_ADDR_L   0x04     // 2.4G 阅读器默认地址 0x04 (00 00 03 04)
-#define USART1_BAUDRATE       57600    // 串口波特率
-#define RF24G_DEFAULT_CHANNEL 55       // 默认无线信道 0x37 = 55 (范围 0~125)
-#define RF24G_TX_POWER        1        // 发射功率等级 (0:-18dBm 1:-12dBm 2:-6dBm 3:0dBm)
+#define MODULE_RS485_ADDR_H   0x03     // 对应实板 reader.c: DEVICE_485_ADD3
+#define MODULE_RS485_ADDR_L   0x04     // 对应实板 reader.c: DEVICE_485_ADD4 (00 00 03 04)
+#define USART1_BAUDRATE       57600    // 串口波特率 (实板支持 9600/19200/38400/57600)
+#define RF24G_DEFAULT_CHANNEL 55       // 无线信道 0x37=55 (实板校验范围 0~60，出厂默认 30)
+#define RF24G_AIR_RATE        1        // 空中速率 (1:250Kbps 2:1Mbps 3:2Mbps，须与标签一致)
+#define RF24G_TX_POWER        1        // 发射功率 (1:0dBm 2:-6dBm 3:-12dBm 4:-18dBm)
 #define BEEP_ON_SUCCESS       1        // 收到有源标签回码时蜂鸣 (1:开 0:关)
 
 int main(void) {
     SystemInit();
-    USART1_Init(USART1_BAUDRATE);
-    NRF24_Init(RF24G_DEFAULT_CHANNEL, RF24G_TX_POWER);
+    Uart1Init(USART1_BAUDRATE);
+    NRF24_Init(RF24G_DEFAULT_CHANNEL, RF24G_AIR_RATE, RF24G_TX_POWER);
     while (1) {
         RF24G_ForwardTask(MODULE_RS485_ADDR_H, MODULE_RS485_ADDR_L);
     }
@@ -259,31 +260,33 @@ int main(void) {
     defaultAddr: [0x82, 0x22, 0x23, 0x24],
     defaultBaud: 57600,
     mcu: 'Nordic nRF24LE1',
-    chipDesc: 'nRF24LE1 无线 SoC · CR2032 电池/DC 双供电',
+    chipDesc: 'nRF24LE1 无线 SoC (C51) · CR2032 电池/DC 双供电',
     firmwareHexName: '2.4G有源标签固件.hex',
     category: 'tag',
     accentColor: '#9333ea',
-    summary: '小尺寸模块（吸附至左侧小槽 SL01T–SL06T，也可切换 BAT 纽扣电池离板供电），响应阅读器无线指令。',
+    summary: '小尺寸模块（吸附至左侧小槽 SL01T–SL06T，也可切换 BAT 纽扣电池离板供电），需与阅读器信道及空口速率一致方可通信。',
     hotspots: {
       powerLed: { x: 84, y: 31 },
       activityLed: { x: 10, y: 78 },
       buzzer: { x: 20, y: 80 },
       jlinkPort: { x: 92, y: 70 },
     },
-    defaultFirmwareCode: `/* 2.4G 有源标签固件 - Nordic nRF24LE1 (Keil C51) */
+    defaultFirmwareCode: `/* 2.4G 有源标签固件 - Nordic nRF24LE1 (实板 Keil C51: tag.c) */
 #include "hal_nrf.h"
-#include "tag_eeprom.h"
+#include "tag_config.h"
 
 /* ===== 可在线修改并重新编译烧录的固件宏定义 ===== */
 #define TAG_WIRELESS_ID_B0    0x82     // 有源标签产品类别固定 0x82
 #define TAG_WIRELESS_ID_B1    0x22     // 标签编号高字节
 #define TAG_WIRELESS_ID_B2    0x23     // 标签编号中字节
 #define TAG_WIRELESS_ID_B3    0x24     // 标签编号低字节
-#define RF24G_DEFAULT_CHANNEL 55       // 无线通信信道 0x37 = 55 (须与阅读器一致!)
+#define RF24G_DEFAULT_CHANNEL 55       // 无线信道 0x37=55 (范围 0~60，须与阅读器一致!)
+#define RF24G_AIR_RATE        1        // 空中速率 (1:250Kbps 2:1Mbps 3:2Mbps，须与阅读器一致!)
+#define RF24G_TX_POWER        1        // 发射功率 (1:0dBm 2:-6dBm 3:-12dBm 4:-18dBm)
 #define BEEP_ON_SUCCESS       1        // 允许远程控制蜂鸣器 (1:允许 0:禁用)
 
 void main(void) {
-    NRF24LE1_Init(RF24G_DEFAULT_CHANNEL);
+    NRF24LE1_Init(RF24G_DEFAULT_CHANNEL, RF24G_AIR_RATE, RF24G_TX_POWER);
     while (1) {
         Tag_HandleRadioPacket();
     }
@@ -298,8 +301,8 @@ void main(void) {
     image: '/assets/mod-fingerprint.png',
     defaultAddr: [0x00, 0x00, 0x03, 0x05],
     defaultBaud: 57600,
-    mcu: 'STM32F103RCT6',
-    chipDesc: '光学指纹采集模组 · 256 枚特征模板库',
+    mcu: 'STM32F103CBT6',
+    chipDesc: 'AS608 光学指纹采集模组 · 256 枚特征模板库',
     firmwareHexName: '指纹识别例程.hex',
     category: 'reader',
     accentColor: '#059669',
@@ -311,22 +314,22 @@ void main(void) {
       senseZone: { x: 54, y: 23, w: 28, h: 55, label: '光学指纹采集窗' },
       jlinkPort: { x: 92, y: 50 },
     },
-    defaultFirmwareCode: `/* 智能指纹识别模块固件 - 光学指纹算法通信栈 (Keil MDK5) */
+    defaultFirmwareCode: `/* 智能指纹识别模块固件 - 教学简化视图 (实板 Keil: STM32F103CB · AS608 + protocal.c) */
 #include "stm32f10x.h"
-#include "as608_finger.h"
+#include "common.h"
 #include "protocal.h"
 
 /* ===== 可在线修改并重新编译烧录的固件宏定义 ===== */
-#define MODULE_RS485_ADDR_H   0x03     // 识别系列高字节
-#define MODULE_RS485_ADDR_L   0x05     // 指纹模块默认地址 0x05 (00 00 03 05)
+#define MODULE_RS485_ADDR_H   0x03     // 对应实板 DEVICE_485_ADD3
+#define MODULE_RS485_ADDR_L   0x05     // 对应实板 DEVICE_485_ADD4 (默认 00 00 03 05)
 #define USART1_BAUDRATE       57600    // 串口波特率
-#define FINGER_SCORE_MIN      60       // 指纹比对通过最低得分阈值 (30~150)
-#define MAX_FAIL_ALARM_COUNT  3        // 连续验证失败触发蜂鸣报警次数
+#define FINGER_SCORE_MIN      60       // 指纹比对通过最低得分阈值 (10~200)
+#define MAX_FAIL_ALARM_COUNT  3        // 连续验证失败触发蜂鸣报警次数 (设为1与指导书单次报警一致)
 #define BEEP_ON_SUCCESS       1        // 录入/比对成功蜂鸣提示 (1:开 0:关)
 
 int main(void) {
     SystemInit();
-    USART1_Init(USART1_BAUDRATE);
+    Uart1Init(USART1_BAUDRATE);
     AS608_Init();
     while (1) {
         Finger_ProtocolTask(MODULE_RS485_ADDR_H, MODULE_RS485_ADDR_L);
@@ -342,7 +345,7 @@ int main(void) {
     image: '/assets/mod-barcode.png',
     defaultAddr: [0x00, 0x00, 0x03, 0x06],
     defaultBaud: 57600,
-    mcu: 'STM32F103RCT6',
+    mcu: 'STM32F103CBT6',
     chipDesc: 'CMOS 1D/2D 光学扫码头 · 双白光补光 LED',
     firmwareHexName: '条码识别例程.hex',
     category: 'reader',
@@ -355,23 +358,23 @@ int main(void) {
       senseZone: { x: 50, y: 31, w: 32, h: 42, label: 'CMOS 扫码窗口' },
       jlinkPort: { x: 92, y: 50 },
     },
-    defaultFirmwareCode: `/* 智能条码识别模块固件 - 一维/二维码扫码及收银协议 (Keil MDK5) */
+    defaultFirmwareCode: `/* 智能条码识别模块固件 - 教学简化视图 (实板 Keil: STM32F103CB · protocal.c) */
 #include "stm32f10x.h"
-#include "barcode_engine.h"
+#include "common.h"
 #include "protocal.h"
 
 /* ===== 可在线修改并重新编译烧录的固件宏定义 ===== */
-#define MODULE_RS485_ADDR_H   0x03     // 识别系列高字节
-#define MODULE_RS485_ADDR_L   0x06     // 条码模块默认地址 0x06 (00 00 03 06)
+#define MODULE_RS485_ADDR_H   0x03     // 对应实板 DEVICE_485_ADD3
+#define MODULE_RS485_ADDR_L   0x06     // 对应实板 DEVICE_485_ADD4 (默认 00 00 03 06)
 #define USART1_BAUDRATE       57600    // 串口波特率
-#define BARCODE_PAY_PIN       123456   // 扫码付款 6 位默认校验密码
-#define FILL_LIGHT_DEFAULT    1        // 上电补光灯默认状态 (1:开启 0:关闭)
+#define BARCODE_PAY_PIN       123456   // 对应实板 money_pwd[6] (6位数字，支持前导零如 012345)
+#define FILL_LIGHT_DEFAULT    1        // 上电补光模式 (1:常亮 2:无照明 3:识读时亮，与 0x0C 0x77 一致)
 #define BEEP_ON_SUCCESS       1        // 扫码成功蜂鸣提示 (1:开 0:关)
 
 int main(void) {
     SystemInit();
-    USART1_Init(USART1_BAUDRATE);
-    Barcode_SetFillLight(FILL_LIGHT_DEFAULT);
+    Uart1Init(USART1_BAUDRATE);
+    Barcode_SetLightStyle(FILL_LIGHT_DEFAULT);
     while (1) {
         Barcode_ProtocolTask(MODULE_RS485_ADDR_H, MODULE_RS485_ADDR_L);
     }
@@ -386,8 +389,8 @@ int main(void) {
     image: null,
     defaultAddr: [0x00, 0x00, 0x02, 0x0b],
     defaultBaud: 57600,
-    mcu: 'STM32F103C8T6',
-    chipDesc: 'ULN2003 步进电机驱动 · 门禁/ETC道闸/智能锁执行',
+    mcu: 'STM32F103CBT6',
+    chipDesc: '28BYJ-48 + ULN2003 步进电机驱动 · 门禁/ETC道闸/智能锁执行',
     firmwareHexName: '执行传感器例程.hex',
     category: 'actuator',
     accentColor: '#ea580c',
@@ -398,21 +401,21 @@ int main(void) {
       buzzer: { x: 82, y: 78 },
       jlinkPort: { x: 90, y: 50 },
     },
-    defaultFirmwareCode: `/* 执行器联动模块固件 - 步进电机道闸/门锁控制 (Keil MDK5) */
+    defaultFirmwareCode: `/* 执行器联动模块固件 - 教学简化视图 (实板 Keil: STM32F103CB · 28BYJ48.c + UARTS1.c) */
 #include "stm32f10x.h"
-#include "stepper.h"
-#include "protocal.h"
+#include "28BYJ48.h"
+#include "UARTS1.h"
 
 /* ===== 可在线修改并重新编译烧录的固件宏定义 ===== */
 #define MODULE_RS485_ADDR_H   0x02     // 传感器/执行器系列高字节 0x02
 #define MODULE_RS485_ADDR_L   0x0B     // 步进电机地址 0x0B (00 00 02 0B)
 #define USART1_BAUDRATE       57600    // 串口波特率
-#define LOCK_OPEN_ANGLE_DEG   90       // 开门/抬杆默认旋转角度 (30~180 度)
+#define LOCK_OPEN_ANGLE_DEG   90       // 开门/抬杆默认旋转角度 (15~360 度)
 #define BEEP_ON_SUCCESS       1        // 动作执行完成蜂鸣提示 (1:开 0:关)
 
 int main(void) {
     SystemInit();
-    USART1_Init(USART1_BAUDRATE);
+    Uart1Init(USART1_BAUDRATE);
     Stepper_Init();
     while (1) {
         Stepper_ProtocolTask(MODULE_RS485_ADDR_H, MODULE_RS485_ADDR_L);
@@ -520,8 +523,8 @@ export const EXPERIMENTS: ExperimentSpec[] = [
     requiredModules: ['lf125k'],
     setupSlots: { SL01T: 'lf125k' },
     recommendedProp: 'lf-t5557-1',
-    objective: '掌握 T5557 卡 Page 0 Block 1~6 用户数据区在非加密状态下的连续多块写入与读取协议。',
-    theory: '指令 0x0C 0x0B（写多块）和 0x0C 0x0D（读多块）携带 [页码, 起始块, 块数量, 每块字节数(04), 数据…]，每块固定 4 字节（32 bit）。',
+    objective: '掌握 T5557 卡 Page 0 Block 1~7 用户数据区在非加密状态下的连续多块写入与读取协议。',
+    theory: '指令 0x0C 0x0B（写多块）和 0x0C 0x0D（读多块）携带 [页码, 起始块, 块数量, 每块字节数(04), 数据…]，每块固定 4 字节（32 bit），常规非加密模式下允许读写 Block 1~7。',
     steps: [
       { id: 'prop', text: '放置未加密的【T5557 卡】到感应区并打开天线。' },
       { id: 'cmd_write', text: '选择起始块（如 Block 1）、块数（如 2 块）并填入 HEX 数据，点击【写块操作】（0x0C 0x0B）。' },
@@ -556,8 +559,8 @@ export const EXPERIMENTS: ExperimentSpec[] = [
     theory: '按 EM4100 帧格式（9 位同步头 1 + 10×(4位数据+1位行偶校验) + 4位列偶校验 + 1位0）生成 8 字节配置数据，下发 0x0C 0x11 写入 T5557 后，即可用 0x0C 0x01 直接读出新卡号。',
     steps: [
       { id: 'prop', text: '放置【T5557 卡 #2】到感应区，开天线并确保其处于未加密状态。' },
-      { id: 'cmd_gen', text: '输入自定义十进制卡号和 2 位厂商码，点击【生成 8 字节配置】查看 EM4100 校验帧。' },
-      { id: 'cmd_make', text: '点击【新卡参数写入】（0x0C 0x11）烧写至 T5557 卡。' },
+      { id: 'cmd_gen', text: '输入自定义十进制卡号和厂商码（0~255，1 字节），点击【生成 8 字节配置】查看 EM4100 校验帧。' },
+      { id: 'cmd_make', text: '点击【新卡参数写入】（0x0C 0x11）烧写至 T5557 卡（切换为 EM4100 模拟模式）。' },
       { id: 'cmd_read', text: '点击【读取新卡号】（0x0C 0x01），验证读回的卡号与刚刚制作的完全一致！' },
     ],
   },
@@ -571,7 +574,7 @@ export const EXPERIMENTS: ExperimentSpec[] = [
     recommendedProp: 'lf-em1',
     isComprehensive: true,
     objective: '构建完整的低频 RFID 门禁闭环：授权卡注册、刷卡鉴权、联动步进电机模块（00 00 02 0B）90° 开门及非法卡声光报警。',
-    theory: '上位机读取卡号（0x0C 0x01）并与本地白名单比对：合法用户下发 0x06 0x59 至步进电机模块转动门锁；非法卡片拒绝开门并触发蜂鸣器报警。',
+    theory: '上位机读取卡号（0x0C 0x01）并与本地白名单比对：合法用户下发 0x06 0x59 至步进电机模块转动门锁；非法卡片拒绝开门并触发蜂鸣器报警（注：遵循实验指导书向 00 00 03 01 发 0x06 0x2D；实板 C# 源码 125GateApp 亦可外接 00 00 02 05 声光报警器）。',
     steps: [
       { id: 'mount', text: '将【125K 低频模块】装入 SL01T，【步进电机联动模块】装入 SL02T，上电并开串口与天线。' },
       { id: 'cmd_reg', text: '放置 EM4100 卡 #1，点击【获取卡号并注册】加入白名单。' },
@@ -588,7 +591,7 @@ export const EXPERIMENTS: ExperimentSpec[] = [
     requiredModules: ['hf1356m'],
     setupSlots: { SL01T: 'hf1356m' },
     objective: '掌握 NXP CLRC632 高频双协议读写器的串口通信、13.56 MHz 天线开关及 ISO14443A / ISO15693 工作协议切换。',
-    theory: '高频模块地址为 00 00 03 02。除 0x0C 0x17 串口测试和 0x0C 0x19 天线开关外，0x0C 0x99 参数 0x01 切换为 ISO14443A（M1卡），0x02 切换为 ISO15693（ICODE标签）。',
+    theory: '高频模块地址为 00 00 03 02。除 0x0C 0x17 串口测试和 0x0C 0x19 天线开关外，0x0C 0x99 参数 0x01 切换为 ISO15693（ICODE 标签），0x02 切换为 ISO14443A（M1 卡），且固件在协议初始化后自动打开射频天线。',
     steps: [
       { id: 'mount', text: '将【13.56M 高频模块】安装至 SL01T（或任意小槽 SL01T~SL06T），上电并打开 57600 bps 串口。' },
       { id: 'cmd_test', text: '点击【串口通信测试】（0x0C 0x17）确认与 00 00 03 02 通信正常。' },
@@ -619,11 +622,11 @@ export const EXPERIMENTS: ExperimentSpec[] = [
     requiredModules: ['hf1356m'],
     setupSlots: { SL01T: 'hf1356m' },
     recommendedProp: 'hf-m1-1',
-    objective: '掌握 Mifare S50 卡片 16 扇区×4 块存储结构、Key A / Key B 认证及 16 字节块数据读写。',
-    theory: '先用 0x0C 0xD3 一键激活获取 UID，再发 0x0C 0xC3 携带 [密钥模式, 块号, 6字节密钥(默认FF×6), 4字节UID] 完成扇区认证，认证通过后即可用 0x0C 0xC7 读块、0x0C 0xC5 写块（16字节）。',
+    objective: '掌握 Mifare S50 卡片 16 扇区×4 块存储结构、扇区密钥认证及 16 字节块数据读写。',
+    theory: '先用 0x0C 0xD3 一键激活获取 UID，再发 0x0C 0xC3 携带 [扇区号(0~15), 相对块号(0~3), 6字节密钥(默认FF×6，固件按 Key B 认证), 4字节UID] 完成认证；认证后用 0x0C 0xC7 [扇区号, 相对块号, 0x10] 读块、0x0C 0xC5 [扇区号, 相对块号, 0x10, 16B数据] 写块。',
     steps: [
-      { id: 'prop', text: '开天线、切 14443A 协议并放置【M1 卡 #1】，点击【激活】(0x0C 0xD3)。' },
-      { id: 'cmd_auth', text: '选择扇区/块号（如扇区 1 块 1，绝对块 5），使用默认密钥 FF FF FF FF FF FF 点击【密钥认证】(0x0C 0xC3)。' },
+      { id: 'prop', text: '开天线、切 14443A 协议(0x0C 0x99=02)并放置【M1 卡 #1】，点击【激活】(0x0C 0xD3)。' },
+      { id: 'cmd_auth', text: '选择扇区与块号（如扇区 1 块 1，绝对块 #5），使用默认密钥 FF FF FF FF FF FF 点击【密钥认证】(0x0C 0xC3)。' },
       { id: 'cmd_rw', text: '编辑 16 字节块数据执行【写块】(0x0C 0xC5)，再点击【读块】(0x0C 0xC7) 核对回读结果。' },
     ],
   },
@@ -636,7 +639,7 @@ export const EXPERIMENTS: ExperimentSpec[] = [
     setupSlots: { SL01T: 'hf1356m' },
     recommendedProp: 'hf-icode-1',
     objective: '掌握 ISO15693 疏耦合标签（ICODE SLI）的多卡防碰撞清点、获取卡系统信息与静默操作。',
-    theory: '切换到 15693 协议（0x0C 0x99=02）后，0x0C 0x9B 清点感应区内所有 ICODE 标签的 8 字节 UID（支持同时放 2 张卡！）；0x0C 0xA5 读取 DSFID、AFI、块数(28块)和块大小(4B)；0x0C 0x9D 使指定 UID 静默。',
+    theory: '切换到 15693 协议（0x0C 0x99=01）后，0x0C 0x9B 清点感应区内所有 ICODE 标签的 8 字节 UID（支持同时放 2 张卡！）；0x0C 0xA5 读取 DSFID、AFI、块数(28块)和块大小(4B)；0x0C 0x9D 使指定 UID 静默。',
     steps: [
       { id: 'prop', text: '开天线并切换至【15693 协议】，在感应区放入 1 张或 2 张【ICODE 15693 标签】。' },
       { id: 'cmd_inv', text: '点击【卡清点】(0x0C 0x9B) 获取所有 8 字节 UID 列表。' },
@@ -716,10 +719,10 @@ export const EXPERIMENTS: ExperimentSpec[] = [
     title: '超高频阅读器频率、功率参数实验',
     requiredModules: ['uhf900m'],
     setupSlots: { SL01T: 'uhf900m' },
-    objective: '掌握 UHF 工作频段标准（中国 920~925 MHz / 美国 / 欧洲）及发射功率（5~26 dBm）配置对识别距离的影响。',
-    theory: '0x0C 0x3D/0x41 读写工作频段参数；0x0C 0x39/0x3B 读写射频输出功率（dBm）。当发射功率调得过低（<8 dBm）时，标签将因能量不足无法响应轮询！',
+    objective: '掌握 UHF 工作频段标准（0x00 中国 920~925 / 0x01 中国 840~845 / 0x02 欧洲 ETSI / 0x03 定频 922 / 0x04 自定义）及发射功率（5~26 dBm）配置对识别距离的影响。',
+    theory: '0x0C 0x3D/0x41 读写 7 字节工作频段参数；0x0C 0x39/0x3B 读写射频输出功率（dBm）。当发射功率调得过低（<8 dBm）时，标签将因能量不足无法响应轮询！',
     steps: [
-      { id: 'cmd_freq', text: '选择频段地区（如中国 920-925MHz）点击【设置频率】(0x0C 0x3D)，再点击【读取频率】(0x0C 0x41) 验证。' },
+      { id: 'cmd_freq', text: '选择频段地区（如 0x00 中国 920-925MHz）点击【设置频率】(0x0C 0x3D)，再点击【读取频率】(0x0C 0x41) 验证。' },
       { id: 'cmd_pwr', text: '拖动发射功率滑块，执行【功率设置】(0x0C 0x39) 与【功率读取】(0x0C 0x3B)。' },
     ],
   },
@@ -732,11 +735,11 @@ export const EXPERIMENTS: ExperimentSpec[] = [
     setupSlots: { SL01T: 'uhf900m' },
     recommendedProp: 'uhf-tag-1',
     objective: '掌握 EPC Gen2 标签的单次寻卡、单卡循环轮询与多卡防碰撞高速循环轮询机制。',
-    theory: '0x0C 0x01 执行单次寻卡；0x0C 0x03 配置循环轮询（单卡/多卡启动与停止），阅读器通过 0x0C 0x2B 持续主动上报所有盘点到的 EPC 与 RSSI 信号强度。',
+    theory: '0x0C 0x01 执行单次寻卡返回 14B UII（2B PC + 12B EPC）；0x0C 0x03 控制循环轮询（0x01 启动 / 0x02 停止），阅读器通过 0x0C 0x2B 持续主动上报盘点到的 UII 与 RSSI。',
     steps: [
       { id: 'prop', text: '在感应区放入 1~3 张【UHF GEN2 标签】，确保发射功率 ≥ 8 dBm。' },
-      { id: 'cmd_single', text: '点击【单次寻卡】(0x0C 0x01) 读取单张 EPC。' },
-      { id: 'cmd_loop', text: '点击【多卡循环启动】(0x0C 0x03) 观察实时盘点计数与 0x0C 0x2B 上报流，最后点击【停止】。' },
+      { id: 'cmd_single', text: '点击【单次寻卡】(0x0C 0x01) 读取单张 UII/EPC。' },
+      { id: 'cmd_loop', text: '点击【多卡循环启动】(0x0C 0x03=01) 观察实时盘点计数与 0x0C 0x2B 上报流，最后点击【停止】(0x0C 0x03=02)。' },
     ],
   },
   {
@@ -747,8 +750,8 @@ export const EXPERIMENTS: ExperimentSpec[] = [
     requiredModules: ['uhf900m'],
     setupSlots: { SL01T: 'uhf900m' },
     recommendedProp: 'uhf-tag-1',
-    objective: '掌握 EPC Gen2 标签各存储区（EPC / USER / 访问密码区）的访问密码锁定（0x0C 0x35）与解锁（0x0C 0x37）保护机制。',
-    theory: '锁定某存储区后，若不带正确访问密码或未解锁，后续写操作将被拒绝；解锁后恢复可写状态。',
+    objective: '掌握 EPC Gen2 标签各存储区（1 灭活密钥 / 2 存取密钥 / 3 UII(EPC) / 4 TID / 5 USER）的锁定（0x0C 0x35）与解锁（0x0C 0x37）保护机制。',
+    theory: '0x0C 0x35 / 0x37 参数为 19 字节（0x13）：[区域编号(1~5), 14B UII(2B PC + 12B EPC), 4B 访问密码]。锁定某区后写操作被拒绝，解锁后恢复可写。',
     steps: [
       { id: 'cmd_single', text: '放入 UHF 标签并点击【单次寻卡】锁定目标 EPC。' },
       { id: 'cmd_lock', text: '选择要锁定的存储区（如 USER 区）并输入 4 字节访问密码（默认 00 00 00 00），点击【锁定】(0x0C 0x35)。' },
@@ -797,12 +800,12 @@ export const EXPERIMENTS: ExperimentSpec[] = [
     title: '2.4G 有源阅读器参数实验',
     requiredModules: ['rf24gReader'],
     setupSlots: { SL01T: 'rf24gReader' },
-    objective: '掌握 2.4G 有源阅读器（nRF24LE1）的串口测试、阅读器 ID/信道/通信速率/功率读取与修改及远程软重启。',
-    theory: '阅读器有线地址 00 00 03 04，无线 ID 形如 81 xx xx xx。0x0C 0x45 读取参数、0x0C 0x43 设置参数、0x0C 0x47 重启生效。',
+    objective: '掌握 2.4G 有源阅读器（nRF24LE1）的串口测试、阅读器 ID/信道(0~60)/通信速率(1~3)/功率(1~4)读取与修改及远程软重启。',
+    theory: '阅读器有线地址 00 00 03 04，无线 ID 形如 81 xx xx xx。0x0C 0x45 读取参数、0x0C 0x43 设置参数（信道 0~60；速率 1=250K / 2=1M / 3=2M；功率 1=0dBm / 2=-6dBm / 3=-12dBm / 4=-18dBm）、0x0C 0x47 重启生效。',
     steps: [
       { id: 'mount', text: '将【2.4G 有源阅读器】吸附至 SL01T（或任意小槽 SL01T~SL06T），上电并打开 57600 bps 串口。' },
       { id: 'cmd_test', text: '点击【串口通信测试】(0x0C 0x17) 和【参数读取】(0x0C 0x45)。' },
-      { id: 'cmd_set', text: '调整无线信道（默认 55）或发射功率，点击【参数设置】(0x0C 0x43) 并【重启阅读器】(0x0C 0x47)。' },
+      { id: 'cmd_set', text: '调整无线信道（0~60，例程默认 55）或发射功率，点击【参数设置】(0x0C 0x43) 并【重启阅读器】(0x0C 0x47)。' },
     ],
   },
   {
@@ -813,10 +816,10 @@ export const EXPERIMENTS: ExperimentSpec[] = [
     requiredModules: ['rf24gReader', 'rf24gTag'],
     setupSlots: { SL01T: 'rf24gReader', SL02T: 'rf24gTag' },
     objective: '掌握阅读器通过串口转发帧（0x0B/0x83）无线搜索 2.4G 有源标签，并远程读取、修改与重启有源标签参数。',
-    theory: '有源标签无线 ID 为 82 xx xx xx，必须上电（装在左侧小槽位 SL01T~SL06T 或切换 BAT 电池供电）且无线信道与阅读器一致，0x0C 0x4D 才能搜索到！',
+    theory: '有源标签无线 ID 为 82 xx xx xx，必须上电（装在左侧小槽或切 BAT 电池供电）且无线信道与空中速率同时与阅读器一致，0x0C 0x4D 才能搜索到（0x0C 0x4E 返回 4B 标签ID + 4B 标签ID + 2B 电池电压）。',
     steps: [
       { id: 'mount', text: '将【2.4G 有源阅读器】装入 SL01T，【2.4G 有源标签】装入左侧小槽 SL02T（或开启其 BAT 电池供电）。' },
-      { id: 'cmd_search', text: '点击【搜索标签】(0x0C 0x4D) 发现在线 2.4G 标签并查看其 RSSI。' },
+      { id: 'cmd_search', text: '点击【搜索标签】(0x0C 0x4D) 发现在线 2.4G 标签并查看其电池电压（如 3.13 V）。' },
       { id: 'cmd_param', text: '执行【读取标签参数】(0x0C 0x4B)、【设置标签参数】(0x0C 0x49) 与【重启标签】(0x0C 0x55)。' },
     ],
   },
@@ -876,12 +879,12 @@ export const EXPERIMENTS: ExperimentSpec[] = [
     requiredModules: ['barcode'],
     setupSlots: { SL01T: 'barcode' },
     recommendedProp: 'bc-qr-ft',
-    objective: '掌握条码扫码引擎的识读模式（按键触发/连续/感应/指令）、连续识读间隔及双白光补光 LED 照明配置。',
-    theory: '0x0C 0x73 设置识读模式、0x0C 0x75 设置重复读码间隔、0x0C 0x77 控制白光补光灯（观察左侧模块摄像头两侧 2 颗白光 LED 同步亮灭！）。',
+    objective: '掌握条码扫码引擎的识读模式（1~5）、连续识读间隔（1~4）及双白光补光 LED 照明模式（1~3）配置。',
+    theory: '0x0C 0x73 设置识读模式（1 一次触发 / 2 按键保持 / 3 开关持续 / 4 持续识读 / 5 自动感应）；0x0C 0x75 设置重复读码间隔（1 无间隔 / 2 0.5s / 3 1s / 4 2s）；0x0C 0x77 设置补光灯（1 常亮 / 2 无照明 / 3 识读时亮）。',
     steps: [
-      { id: 'cmd_mode', text: '选择识读模式（如感应模式/连续模式）并点击【设置识读模式】(0x0C 0x73)。' },
-      { id: 'cmd_int', text: '设置识读间隔（如 500ms）并点击【设置识读间隔】(0x0C 0x75)。' },
-      { id: 'cmd_light', text: '切换【补光灯开/关】(0x0C 0x77) 观察摄像头补光灯变化，并展示二维码道具测试扫码上传(0x0C 0x8D)。' },
+      { id: 'cmd_mode', text: '选择识读模式（如 5 自动感应 / 4 持续识读）并点击【设置识读模式】(0x0C 0x73)。' },
+      { id: 'cmd_int', text: '选择持续识读间隔档位（如 2 = 0.5s / 4 = 2s）并点击【设置间隔】(0x0C 0x75)。' },
+      { id: 'cmd_light', text: '切换补光模式（1 常亮 / 2 无照明 / 3 识读时亮，0x0C 0x77），观察补光灯变化并测试扫码上传(0x0C 0x8D)。' },
     ],
   },
   {
@@ -892,10 +895,10 @@ export const EXPERIMENTS: ExperimentSpec[] = [
     requiredModules: ['barcode'],
     setupSlots: { SL01T: 'barcode' },
     recommendedProp: 'bc-1d-ean',
-    objective: '掌握对不同码制（一维码 EAN-13 / Code128 与 二维码 QR Code）的独立使能与禁止过滤配置。',
-    theory: '0x0C 0x79 控制某类条码的识读开关。禁用一维码后，将一维码标签置于扫码窗前不会触发 0x0C 0x8D 上传，而二维码仍可正常识读。',
+    objective: '掌握实板条码引擎的 4 档码制选择策略（允许所有码 / 默认类型 / 禁止一维码 / 允许一维码）。',
+    theory: '0x0C 0x79 参数严格对应实板枚举：1=允许所有码、2=默认类型、3=禁止一维码、4=允许一维码。设置为 3（禁止一维码）后，扫一维码不会触发 0x0C 0x8D 上传，而二维码仍可正常识读。',
     steps: [
-      { id: 'cmd_sel', text: '勾选/取消勾选【一维码 EAN-13 / Code128】与【二维码 QR】，点击【设置识读类型】(0x0C 0x79)。' },
+      { id: 'cmd_sel', text: '选择码制策略（如【3: 禁止一维码】或【1: 允许所有码】），点击【设置识读类型】(0x0C 0x79)。' },
       { id: 'cmd_scan', text: '在道具托盘依次点击【一维码标签】与【二维码标签】对准扫码窗，验证码制过滤效果。' },
     ],
   },
@@ -909,11 +912,11 @@ export const EXPERIMENTS: ExperimentSpec[] = [
     recommendedProp: 'bc-pay-100',
     isComprehensive: true,
     objective: '构建完整的条码扫码收银付费系统：账户充值、余额查询、启动付款、扫描付款码上传金额及 6 位支付密码校验扣款。',
-    theory: '0x0C 0x7B 充值、0x0C 0x91 查余额、0x0C 0x81 启动付款等待扫码 → 扫描 ftpay-0100 上传 0x0C 0x7D 扣费金额 → 下发 0x0C 0x83 支付密码（默认 123456）完成扣款！',
+    theory: '0x0C 0x7B 充值、0x0C 0x91 查余额、0x0C 0x81 启动付款等待扫码 → 扫描 ftpay-0100 解析 4 位数字为 100（0x00 0x64，即 ¥1.00 / 100分）上传 0x0C 0x7D → 下发 0x0C 0x83 支付密码（默认 123456）完成扣款！',
     steps: [
       { id: 'cmd_topup', text: '先点击【充值】(0x0C 0x7B) 和【查询余额】(0x0C 0x91) 确认账户余额。' },
-      { id: 'cmd_paystart', text: '点击【启动付款】(0x0C 0x81)，然后在道具栏点击【扫码付款码 (ftpay-0100 / 10.00元)】扫码上传金额。' },
-      { id: 'cmd_pin', text: '输入 6 位支付密码（默认 123456，可在烧录源码中修改！）点击【确认支付】(0x0C 0x83) 完成交易。' },
+      { id: 'cmd_paystart', text: '点击【启动付款】(0x0C 0x81)，然后在道具栏点击【付款码 ftpay-0100 (¥1.00 / 100分)】扫码上传金额 0x00 0x64。' },
+      { id: 'cmd_pin', text: '输入 6 位支付密码（默认 123456，可在烧录源码中修改，支持前导零！）点击【确认支付】(0x0C 0x83) 完成交易。' },
     ],
   },
 
@@ -961,7 +964,7 @@ export const EXPERIMENTS: ExperimentSpec[] = [
     recommendedProp: 'fp-user1',
     isComprehensive: true,
     objective: '构建完整的生物识别指纹智能门锁：合法手指按压自动采图比对并联动步进电机 0x06 0x59 开锁；连续非法按压触发蜂鸣器报警。',
-    theory: '一键验证流程自动串联 0x0C 0x57 → 0x0C 0x59 → 0x0C 0x5D；比对成功后向 00 00 02 0B 下发 0x06 0x59 旋转开锁；失败累计达阈值后下发 0x06 0x2D 启动报警。',
+    theory: '一键验证流程自动串联 0x0C 0x57 → 0x0C 0x59 → 0x0C 0x5D；比对成功后向 00 00 02 0B 下发 0x06 0x59 旋转开锁；失败累计达阈值（可在固件宏 MAX_FAIL_ALARM_COUNT 调整，设为 1 即与指导书单次失败即报警一致）后下发 0x06 0x2D 启动报警。',
     steps: [
       { id: 'mount', text: '装配【智能指纹识别模块】(SL01T) 与【步进电机联动模块】(SL02T)，上电开串口。' },
       { id: 'cmd_unlock', text: '按压已录入的【手指 1】并点击【按压开锁】，观察步进电机转角开锁动画与协议帧！' },

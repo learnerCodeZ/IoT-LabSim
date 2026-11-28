@@ -7,6 +7,7 @@
 import { MODULES, SLOTS, getExperimentById, type ModuleId } from './catalog.ts'
 import { compileFirmwareSource, createDefaultFirmwareConfig, type CompileResult, type FirmwareConfig } from './firmware.ts'
 import {
+  CMD_TYPE_DOWN_BROADCAST,
   CMD_TYPE_DOWN_DIRECT,
   CMD_TYPE_DOWN_FORWARD,
   CMD_TYPE_UP_DIRECT,
@@ -73,6 +74,8 @@ export interface LfCard {
   label: string
   kind: 'EM4100' | 'T5557'
   readOnly: boolean
+  /** 是否处于 EM4100 ID 广播模式（EM4100 恒为 true；T5557 经 0x0C 0x11 制卡后变为 true，经 0x0C 0x05/13/15 初始化回读写模式） */
+  em4100Mode: boolean
   cardNo: string // 10 位十进制卡号
   initialized: boolean
   encrypted: boolean
@@ -106,6 +109,8 @@ export interface Hf15693Tag {
   blocks: number[][] // 28 blocks x 4 bytes
 }
 
+export type UhfRegionCode = 'CN920' | 'CN840' | 'EU' | 'FIX922' | 'CUSTOM'
+
 export interface UhfTag {
   id: string
   label: string
@@ -113,7 +118,7 @@ export interface UhfTag {
   tid: number[] // 8 bytes (只读)
   user: number[] // 16 bytes
   accessPwd: [number, number, number, number]
-  locks: { epc: boolean; user: boolean; access: boolean }
+  locks: { kill: boolean; access: boolean; epc: boolean; tid: boolean; user: boolean }
   rssi: number
 }
 
@@ -155,7 +160,8 @@ export interface BenchSnapshot {
   hfParkingBarrier: 'closed' | 'open'
   hfLastFeeYuan: number | null
   // 900M UHF
-  uhfRegion: 'CN' | 'US' | 'EU'
+  uhfRegion: UhfRegionCode
+  uhfFreqBytes: number[]
   uhfPowerDbm: number
   uhfTags: UhfTag[]
   uhfPresentTagIds: string[]
@@ -165,9 +171,9 @@ export interface BenchSnapshot {
   uhfEtcGate: 'closed' | 'entry_open' | 'exit_open' | 'insufficient'
   // 2.4G
   rf24gReaderId: [number, number, number, number]
-  rf24gReaderChannel: number
-  rf24gReaderRate: number // 0:250K 1:1M 2:2M
-  rf24gReaderPower: number // 0~3
+  rf24gReaderChannel: number // 0~60
+  rf24gReaderRate: number // 1:250K 2:1M 3:2M
+  rf24gReaderPower: number // 1:0dBm 2:-6dBm 3:-12dBm 4:-18dBm
   rf24gTagPowerSource: 'DC' | 'BAT'
   rf24gTagBatterySwitch: boolean
   rf24gTagId: [number, number, number, number]
@@ -177,14 +183,17 @@ export interface BenchSnapshot {
   rf24gTagEeprom: Record<number, number>
   rf24gTagLedOn: boolean
   rf24gTagBuzzerOn: boolean
-  rf24gDiscoveredTags: { idHex: string; rssi: number }[]
+  rf24gDiscoveredTags: { idHex: string; voltageV: number }[]
   // Barcode
   barcodeProps: BarcodeProp[]
   barcodePresentId: string | null
   barcodeFwVersion: string
-  barcodeReadMode: 'trigger' | 'continuous' | 'sense' | 'command'
+  barcodeReadMode: 'trigger_once' | 'key_hold' | 'switch_cont' | 'continuous' | 'sense'
+  barcodeIntervalCode: 1 | 2 | 3 | 4
   barcodeIntervalMs: number
+  barcodeLightMode: 'always_on' | 'off' | 'on_read'
   barcodeFillLight: boolean
+  barcodeTypeMode: 'all' | 'default' | 'no_1d' | 'allow_1d'
   barcodeEnable1D: boolean
   barcodeEnable2D: boolean
   barcodeBalanceFen: number
@@ -208,6 +217,7 @@ export interface BenchSnapshot {
   protocolLogs: ProtocolLogEntry[]
   eventLogs: EventLogEntry[]
   completedSteps: Record<string, boolean>
+  completedChallenges: Record<string, boolean>
 }
 
 function nowTimeStr(): string {
@@ -291,6 +301,7 @@ export function createInitialBenchState(): BenchSnapshot {
         label: 'EM4100 只读卡 #1',
         kind: 'EM4100',
         readOnly: true,
+        em4100Mode: true,
         cardNo: '0012345678',
         initialized: true,
         encrypted: false,
@@ -302,6 +313,7 @@ export function createInitialBenchState(): BenchSnapshot {
         label: 'EM4100 只读卡 #2',
         kind: 'EM4100',
         readOnly: true,
+        em4100Mode: true,
         cardNo: '0098765432',
         initialized: true,
         encrypted: false,
@@ -313,8 +325,9 @@ export function createInitialBenchState(): BenchSnapshot {
         label: 'T5557 可读写卡 #1',
         kind: 'T5557',
         readOnly: false,
-        cardNo: '0123456789',
-        initialized: false,
+        em4100Mode: false,
+        cardNo: '',
+        initialized: true,
         encrypted: false,
         password: [0x01, 0x02, 0x03, 0x04],
         blocks: [
@@ -333,11 +346,21 @@ export function createInitialBenchState(): BenchSnapshot {
         label: 'T5557 新卡 #2 (空白)',
         kind: 'T5557',
         readOnly: false,
-        cardNo: '0000000001',
+        em4100Mode: false,
+        cardNo: '',
         initialized: true,
         encrypted: false,
         password: [0x01, 0x02, 0x03, 0x04],
-        blocks: makeFilledBlocks(8, 4),
+        blocks: [
+          [0x00, 0x28, 0x01, 0x17],
+          [0x00, 0x00, 0x00, 0x00],
+          [0x00, 0x00, 0x00, 0x00],
+          [0x00, 0x00, 0x00, 0x00],
+          [0x00, 0x00, 0x00, 0x00],
+          [0x00, 0x00, 0x00, 0x00],
+          [0x00, 0x00, 0x00, 0x00],
+          [0x01, 0x02, 0x03, 0x04],
+        ],
       },
     ],
     lfPresentCardId: null,
@@ -378,7 +401,8 @@ export function createInitialBenchState(): BenchSnapshot {
     hfLastFeeYuan: null,
 
     // 900M UHF
-    uhfRegion: 'CN',
+    uhfRegion: 'CN920',
+    uhfFreqBytes: [0x00, 0x01, 0x73, 0x01, 0x14, 0x02, 0x00],
     uhfPowerDbm: 20,
     uhfTags: [
       {
@@ -388,7 +412,7 @@ export function createInitialBenchState(): BenchSnapshot {
         tid: [0xe2, 0x80, 0x11, 0x05, 0x20, 0x00, 0x00, 0x01],
         user: [0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00],
         accessPwd: [0x00, 0x00, 0x00, 0x00],
-        locks: { epc: false, user: false, access: false },
+        locks: { kill: false, access: false, epc: false, tid: false, user: false },
         rssi: -42,
       },
       {
@@ -398,7 +422,7 @@ export function createInitialBenchState(): BenchSnapshot {
         tid: [0xe2, 0x80, 0x11, 0x05, 0x20, 0x00, 0x00, 0x02],
         user: [0xaa, 0xbb, 0xcc, 0xdd, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00],
         accessPwd: [0x00, 0x00, 0x00, 0x00],
-        locks: { epc: false, user: false, access: false },
+        locks: { kill: false, access: false, epc: false, tid: false, user: false },
         rssi: -48,
       },
       {
@@ -408,7 +432,7 @@ export function createInitialBenchState(): BenchSnapshot {
         tid: [0xe2, 0x80, 0x11, 0x05, 0x20, 0x00, 0x00, 0x03],
         user: [0x11, 0x11, 0x22, 0x22, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00],
         accessPwd: [0x00, 0x00, 0x00, 0x00],
-        locks: { epc: false, user: false, access: false },
+        locks: { kill: false, access: false, epc: false, tid: false, user: false },
         rssi: -53,
       },
     ],
@@ -422,15 +446,15 @@ export function createInitialBenchState(): BenchSnapshot {
 
     // 2.4G
     rf24gReaderId: [0x81, 0x12, 0x13, 0x14],
-    rf24gReaderChannel: 55, // 0x37
-    rf24gReaderRate: 1,
-    rf24gReaderPower: 1,
+    rf24gReaderChannel: 55, // 0x37 (0~60)
+    rf24gReaderRate: 1, // 1=250Kbps
+    rf24gReaderPower: 1, // 1=0dBm
     rf24gTagPowerSource: 'DC',
     rf24gTagBatterySwitch: false,
     rf24gTagId: [0x82, 0x22, 0x23, 0x24],
     rf24gTagChannel: 55, // 0x37
-    rf24gTagRate: 1,
-    rf24gTagPower: 1,
+    rf24gTagRate: 1, // 1=250Kbps
+    rf24gTagPower: 1, // 1=0dBm
     rf24gTagEeprom: tagEeprom,
     rf24gTagLedOn: false,
     rf24gTagBuzzerOn: false,
@@ -441,17 +465,21 @@ export function createInitialBenchState(): BenchSnapshot {
       { id: 'bc-qr-ft', label: '二维码：SeaIOT-FTable-02', kind: 'qr', code: 'SeaIOT-FTable-02' },
       { id: 'bc-1d-ean', label: '一维码 EAN-13：6901234567892', kind: '1d', code: '6901234567892' },
       { id: 'bc-1d-goods', label: '商品一维码：WATER-0350', kind: '1d', code: 'WATER-0350' },
-      { id: 'bc-pay-100', label: '付款码：ftpay-0100 (¥10.00)', kind: 'qr', code: 'ftpay-0100', payAmountFen: 1000 },
-      { id: 'bc-pay-050', label: '付款码：ftpay-0050 (¥5.00)', kind: 'qr', code: 'ftpay-0050', payAmountFen: 500 },
+      { id: 'bc-pay-100', label: '付款码：ftpay-0100 (¥1.00 / 0x0064)', kind: 'qr', code: 'ftpay-0100', payAmountFen: 100 },
+      { id: 'bc-pay-050', label: '付款码：ftpay-0050 (¥0.50 / 0x0032)', kind: 'qr', code: 'ftpay-0050', payAmountFen: 50 },
+      { id: 'bc-pay-1000', label: '付款码：ftpay-1000 (¥10.00 / 0x03E8)', kind: 'qr', code: 'ftpay-1000', payAmountFen: 1000 },
     ],
     barcodePresentId: null,
     barcodeFwVersion: 'FW v2.1.37',
     barcodeReadMode: 'sense',
+    barcodeIntervalCode: 2,
     barcodeIntervalMs: 500,
+    barcodeLightMode: 'always_on',
     barcodeFillLight: true,
+    barcodeTypeMode: 'all',
     barcodeEnable1D: true,
     barcodeEnable2D: true,
-    barcodeBalanceFen: 12900, // 0x3262 示例约 128.98 元，这里用整数分方便精确计算
+    barcodeBalanceFen: 12900, // 0x3264 示例约 129.00 元，单位为分
     barcodePayWaiting: false,
     barcodePendingPayFen: 0,
     barcodeLastScan: null,
@@ -480,6 +508,7 @@ export function createInitialBenchState(): BenchSnapshot {
     protocolLogs: [],
     eventLogs: [],
     completedSteps: {},
+    completedChallenges: {},
   }
 }
 
@@ -488,6 +517,7 @@ export interface CommandExecutionResult {
   message: string
   txFrame?: ProtocolFrame
   rxFrame?: ProtocolFrame
+  followUpUploads?: { frame: ProtocolFrame; summary: string }[]
   data?: Record<string, unknown>
 }
 
@@ -495,6 +525,7 @@ let logSeq = 1
 
 export class FTableSimulator {
   public state: BenchSnapshot
+  private activeResponderAddr: [number, number, number, number] | null = null
 
   constructor(initial?: BenchSnapshot) {
     this.state = initial ?? createInitialBenchState()
@@ -608,17 +639,22 @@ export class FTableSimulator {
         if (!rt.flashed) continue
         rt.antennaOn = rt.firmwareConfig.antennaAutoOn
         if (modId === 'hf1356m') {
-          this.state.hfProtocol = rt.firmwareConfig.extras.DEFAULT_HF_PROTOCOL === 2 ? '15693' : '14443A'
+          this.state.hfProtocol = rt.firmwareConfig.extras.DEFAULT_HF_PROTOCOL === 1 ? '15693' : '14443A'
         } else if (modId === 'uhf900m') {
           this.state.uhfPowerDbm = rt.firmwareConfig.extras.UHF_DEFAULT_POWER_DBM ?? 20
         } else if (modId === 'rf24gReader') {
           this.state.rf24gReaderChannel = rt.firmwareConfig.extras.RF24G_DEFAULT_CHANNEL ?? 55
+          this.state.rf24gReaderRate = rt.firmwareConfig.extras.RF24G_AIR_RATE ?? 1
           this.state.rf24gReaderPower = rt.firmwareConfig.extras.RF24G_TX_POWER ?? 1
         } else if (modId === 'rf24gTag') {
           this.state.rf24gTagChannel = rt.firmwareConfig.extras.RF24G_DEFAULT_CHANNEL ?? 55
+          this.state.rf24gTagRate = rt.firmwareConfig.extras.RF24G_AIR_RATE ?? 1
+          this.state.rf24gTagPower = rt.firmwareConfig.extras.RF24G_TX_POWER ?? 1
           this.state.rf24gTagId = [...rt.firmwareConfig.rs485Addr]
         } else if (modId === 'barcode') {
-          this.state.barcodeFillLight = (rt.firmwareConfig.extras.FILL_LIGHT_DEFAULT ?? 1) !== 0
+          const lightDef = rt.firmwareConfig.extras.FILL_LIGHT_DEFAULT ?? 1
+          this.state.barcodeLightMode = lightDef === 2 ? 'off' : lightDef === 3 ? 'on_read' : 'always_on'
+          this.state.barcodeFillLight = this.state.barcodeLightMode === 'always_on'
         }
       }
       this.addEvent('ok', 'F-Table 底座已上电（DC-12V / 5V / 3.3V 电源轨就绪，蓝色指示灯亮）。')
@@ -761,17 +797,22 @@ export class FTableSimulator {
 
     // 同步烧录后的默认运行参数到模块运行态
     if (moduleId === 'hf1356m') {
-      this.state.hfProtocol = compile.config.extras.DEFAULT_HF_PROTOCOL === 2 ? '15693' : '14443A'
+      this.state.hfProtocol = compile.config.extras.DEFAULT_HF_PROTOCOL === 1 ? '15693' : '14443A'
     } else if (moduleId === 'uhf900m') {
       this.state.uhfPowerDbm = compile.config.extras.UHF_DEFAULT_POWER_DBM ?? 20
     } else if (moduleId === 'rf24gReader') {
       this.state.rf24gReaderChannel = compile.config.extras.RF24G_DEFAULT_CHANNEL ?? 55
+      this.state.rf24gReaderRate = compile.config.extras.RF24G_AIR_RATE ?? 1
       this.state.rf24gReaderPower = compile.config.extras.RF24G_TX_POWER ?? 1
     } else if (moduleId === 'rf24gTag') {
       this.state.rf24gTagChannel = compile.config.extras.RF24G_DEFAULT_CHANNEL ?? 55
+      this.state.rf24gTagRate = compile.config.extras.RF24G_AIR_RATE ?? 1
+      this.state.rf24gTagPower = compile.config.extras.RF24G_TX_POWER ?? 1
       this.state.rf24gTagId = [...compile.config.rs485Addr]
     } else if (moduleId === 'barcode') {
-      this.state.barcodeFillLight = (compile.config.extras.FILL_LIGHT_DEFAULT ?? 1) !== 0
+      const lightDef = compile.config.extras.FILL_LIGHT_DEFAULT ?? 1
+      this.state.barcodeLightMode = lightDef === 2 ? 'off' : lightDef === 3 ? 'on_read' : 'always_on'
+      this.state.barcodeFillLight = this.state.barcodeLightMode === 'always_on'
     }
 
     const addrStr = bytesToHex(compile.config.rs485Addr)
@@ -804,11 +845,17 @@ export class FTableSimulator {
     cmdCategory: number,
     cmdCode: number,
     payload: number[] = [0x00],
-    options?: { forward?: boolean; overrideTargetAddr?: [number, number, number, number] },
+    options?: { forward?: boolean; broadcast?: boolean; overrideTargetAddr?: [number, number, number, number] },
   ): CommandExecutionResult {
-    const targetAddr = options?.overrideTargetAddr ?? this.state.modules[targetModule].firmwareConfig.rs485Addr
+    const targetAddr =
+      options?.overrideTargetAddr ??
+      (options?.broadcast ? [0xff, 0xff, 0xff, 0xff] : this.state.modules[targetModule].firmwareConfig.rs485Addr)
     const commType = this.state.busMode === 'RS485' ? COMM_TYPE_RS485 : COMM_TYPE_RS232
-    const cmdType = options?.forward ? CMD_TYPE_DOWN_FORWARD : CMD_TYPE_DOWN_DIRECT
+    const cmdType = options?.broadcast
+      ? CMD_TYPE_DOWN_BROADCAST
+      : options?.forward
+        ? CMD_TYPE_DOWN_FORWARD
+        : CMD_TYPE_DOWN_DIRECT
     const txFrame = buildFrame({
       commType,
       cmdType,
@@ -857,19 +904,32 @@ export class FTableSimulator {
       return { ok: false, message: msg, txFrame: tx }
     }
 
-    // 在当前已安装的模块中查找目标 RS485 地址（使用已烧录的固件地址！）
+    // 在当前已安装的模块中查找目标 RS485 地址（使用已烧录的固件地址，并支持 (cmdType & 0x02) === 0 广播寻址）
+    const isBroadcast = (tx.cmdType & 0x02) === 0
+    const installedWired = Object.values(this.state.slots).filter(
+      (modId): modId is ModuleId => Boolean(modId) && modId !== 'rf24gTag',
+    )
     let matchedId: ModuleId | null = null
-    for (const modId of Object.values(this.state.slots)) {
-      if (!modId || modId === 'rf24gTag') continue
+    for (const modId of installedWired) {
       const rt = this.state.modules[modId]
       if (addrEquals(rt.firmwareConfig.rs485Addr, tx.targetId)) {
         matchedId = modId
         break
       }
     }
+    if (!matchedId && isBroadcast && installedWired.length > 0) {
+      matchedId =
+        installedWired.find(
+          (id) =>
+            this.state.modules[id].flashed &&
+            this.state.modules[id].firmwareConfig.baudRate === this.state.hostBaud,
+        ) ?? installedWired[0]
+    }
 
     if (!matchedId) {
-      const msg = `总线无应答：未在底座槽位中找到地址为 ${bytesToHex(tx.targetId)} 的模块（请检查是否已安装或烧录了自定义地址）。`
+      const msg = isBroadcast
+        ? '广播无应答：底座槽位中尚未安装任何有线通信模块。'
+        : `总线无应答：未在底座槽位中找到地址为 ${bytesToHex(tx.targetId)} 的模块（请检查是否已安装或烧录了自定义地址）。`
       this.recordProtocol('ERR', undefined, msg, false)
       this.addEvent('warn', msg)
       return { ok: false, message: msg, txFrame: tx }
@@ -891,7 +951,13 @@ export class FTableSimulator {
     }
 
     rt.lastTxRxAt = Date.now()
-    const reply = this.routeToModule(matchedId, tx)
+    this.activeResponderAddr = [...rt.firmwareConfig.rs485Addr]
+    let reply: CommandExecutionResult
+    try {
+      reply = this.routeToModule(matchedId, tx)
+    } finally {
+      this.activeResponderAddr = null
+    }
     if (!reply.ok && !reply.rxFrame) {
       this.recordProtocol('ERR', undefined, reply.message, false)
       this.addEvent('warn', reply.message)
@@ -904,6 +970,11 @@ export class FTableSimulator {
         rt.lastBeepAt = Date.now()
       }
     }
+    if (reply.followUpUploads?.length) {
+      for (const up of reply.followUpUploads) {
+        this.recordProtocol('UPLOAD', up.frame, up.summary, true)
+      }
+    }
     this.addEvent(reply.ok ? 'ok' : 'warn', reply.message)
     return { ...reply, txFrame: tx }
   }
@@ -914,7 +985,7 @@ export class FTableSimulator {
       commType: tx.commType,
       cmdType: isForward ? CMD_TYPE_UP_FORWARD : CMD_TYPE_UP_DIRECT,
       random: tx.random,
-      localId: tx.targetId,
+      localId: this.activeResponderAddr ?? tx.targetId,
       targetId: HOST_ADDR,
       cmdCategory: respCategory,
       cmdCode: respCode,
@@ -988,56 +1059,73 @@ export class FTableSimulator {
 
     switch (cmdCode) {
       case 0x01: {
-        // 单次寻卡 / 获取卡号 (返回 10 字节 ASCII)
+        // 单次寻卡 / 获取卡号 (返回 10 字节 ASCII；实板通过 ReadEM4100 判断，仅 EM4100 或经 0x0C 0x11 制卡的 T5557 可读)
+        if (!card.em4100Mode) {
+          return {
+            ok: false,
+            message: '读卡失败：当前 T5557 卡处于标准读写模式（非 EM4100 模拟态），请换用 EM4100 卡或先执行 1.6 新卡制作 (0x0C 0x11)！',
+            rxFrame: this.makeReply(tx, 0x02, [0xff]),
+          }
+        }
         this.markStep('cmd_read')
         const ascii = asciiToBytes(card.cardNo.padStart(10, '0').slice(0, 10))
         const rxFrame = this.makeReply(tx, 0x02, ascii)
         return { ok: true, message: `读卡成功 [${card.kind}] 卡号：${card.cardNo}`, rxFrame, data: { cardNo: card.cardNo } }
       }
       case 0x05: {
-        // 初始化 T5557 卡 (4B 配置字)
+        // 初始化 T5557 卡 (4B 配置字，实板期望 00 28 01 17，并退出 EM4100 模拟模式)
         if (card.readOnly) {
           return { ok: false, message: '初始化失败：EM4100 为只读卡，请换用 T5557 可读写卡！', rxFrame: this.makeReply(tx, 0x06, [0xff]) }
         }
+        if (payload.length !== 4) {
+          return { ok: false, message: '初始化失败：配置字长度须为 4 字节（默认 00 28 01 17）', rxFrame: this.makeReply(tx, 0x06, [0xff]) }
+        }
         card.initialized = true
         card.encrypted = false
-        if (payload.length >= 4) card.blocks[0] = payload.slice(0, 4)
+        card.em4100Mode = false
+        card.blocks[0] = payload.slice(0, 4)
         this.markStep('cmd_init')
         return { ok: true, message: `T5557 卡初始化成功（配置块 Block0 = ${bytesToHex(card.blocks[0])}）`, rxFrame: this.makeReply(tx, 0x06, [0x01]) }
       }
       case 0x13: {
-        // 加密初始化（设置 4B 读块密钥）
+        // 加密初始化（设置 4B 读块密钥，同步置位 Block0 PWD 位为 00 28 01 1F）
         if (card.readOnly) {
           return { ok: false, message: '加密失败：EM4100 为只读卡，不支持加密配置。', rxFrame: this.makeReply(tx, 0x14, [0xff]) }
         }
-        if (payload.length < 4) return { ok: false, message: '密码长度须为 4 字节', rxFrame: this.makeReply(tx, 0x14, [0xff]) }
+        if (payload.length !== 4) return { ok: false, message: '密码长度须为 4 字节', rxFrame: this.makeReply(tx, 0x14, [0xff]) }
         card.initialized = true
         card.encrypted = true
+        card.em4100Mode = false
         card.password = [payload[0], payload[1], payload[2], payload[3]]
+        card.blocks[0] = [0x00, 0x28, 0x01, 0x1f]
         card.blocks[7] = [...card.password]
         this.markStep('cmd_enc')
-        return { ok: true, message: `T5557 加密初始化成功（密钥 ${bytesToHex(card.password)} 已写入 Block 7）`, rxFrame: this.makeReply(tx, 0x14, [0x01]) }
+        return { ok: true, message: `T5557 加密初始化成功（Block0=00 28 01 1F，密钥 ${bytesToHex(card.password)} 已写入 Block 7）`, rxFrame: this.makeReply(tx, 0x14, [0x01]) }
       }
       case 0x15: {
-        // 解密初始化（消除密钥）
+        // 解密初始化（消除密钥，同步恢复 Block0 为 00 28 01 17）
         if (card.readOnly) {
           return { ok: false, message: '解密失败：EM4100 为只读卡。', rxFrame: this.makeReply(tx, 0x16, [0xff]) }
         }
+        if (payload.length !== 4) return { ok: false, message: '密码长度须为 4 字节', rxFrame: this.makeReply(tx, 0x16, [0xff]) }
         if (card.encrypted && !addrEquals(payload.slice(0, 4), card.password)) {
           return { ok: false, message: '解密失败：提供的 4 字节密钥与卡片密码不匹配！', rxFrame: this.makeReply(tx, 0x16, [0xff]) }
         }
         card.encrypted = false
+        card.em4100Mode = false
+        card.blocks[0] = [0x00, 0x28, 0x01, 0x17]
         this.markStep('cmd_enc')
-        return { ok: true, message: 'T5557 密钥已消除，卡片恢复为非加密常规模式', rxFrame: this.makeReply(tx, 0x16, [0x01]) }
+        return { ok: true, message: 'T5557 密钥已消除，Block0 恢复 00 28 01 17（非加密常规模式）', rxFrame: this.makeReply(tx, 0x16, [0x01]) }
       }
       case 0x0b: {
-        // 常规写多块 [page, startBlock, blockCount, blockSize(4), ...data]
+        // 常规写多块 [page, startBlock, blockCount, blockSize(4), ...data]（实板支持 Block 1~7）
         if (card.readOnly) return { ok: false, message: '写块失败：EM4100 为只读卡。', rxFrame: this.makeReply(tx, 0x0c, [0xff]) }
+        if (card.em4100Mode) return { ok: false, message: '写块被拒绝：该 T5557 卡当前为 EM4100 模拟态，请先执行初始化(0x0C 0x05)！', rxFrame: this.makeReply(tx, 0x0c, [0xff]) }
         if (card.encrypted) return { ok: false, message: '写块被拒绝：该 T5557 卡已加密，请改用密码写块(0x0C 0x07)或先解密！', rxFrame: this.makeReply(tx, 0x0c, [0xff]) }
         const [, startBlk, count, blkLen] = payload
         const data = payload.slice(4)
-        if (startBlk < 1 || startBlk + count > 7 || blkLen !== 4 || data.length < count * 4) {
-          return { ok: false, message: '写块参数越界（用户区为 Block 1~6，每块 4 字节）', rxFrame: this.makeReply(tx, 0x0c, [0xff]) }
+        if (startBlk < 1 || count < 1 || startBlk + count > 8 || blkLen !== 4 || data.length < count * 4) {
+          return { ok: false, message: '写块参数越界（常规模式支持 Block 1~7，每块 4 字节）', rxFrame: this.makeReply(tx, 0x0c, [0xff]) }
         }
         for (let i = 0; i < count; i++) {
           card.blocks[startBlk + i] = data.slice(i * 4, i * 4 + 4)
@@ -1048,9 +1136,10 @@ export class FTableSimulator {
       case 0x0d: {
         // 常规读多块 [page, startBlock, blockCount, blockSize(4)]
         if (card.readOnly) return { ok: false, message: '读块失败：EM4100 不支持块读写。', rxFrame: this.makeReply(tx, 0x0e, [0xff]) }
+        if (card.em4100Mode) return { ok: false, message: '读块被拒绝：该 T5557 卡当前为 EM4100 模拟态，请先执行初始化(0x0C 0x05)！', rxFrame: this.makeReply(tx, 0x0e, [0xff]) }
         if (card.encrypted) return { ok: false, message: '读块被拒绝：该 T5557 卡已启用密码保护，请用密码读块(0x0C 0x09)！', rxFrame: this.makeReply(tx, 0x0e, [0xff]) }
         const [page, startBlk, count, blkLen] = payload
-        if (startBlk < 0 || startBlk + count > 8 || blkLen !== 4) {
+        if (startBlk < 0 || count < 1 || startBlk + count > 8 || blkLen !== 4) {
           return { ok: false, message: '读块参数越界', rxFrame: this.makeReply(tx, 0x0e, [0xff]) }
         }
         const readData: number[] = []
@@ -1066,12 +1155,16 @@ export class FTableSimulator {
       case 0x07: {
         // 密码连续写多块 [page, startBlock, blockCount, blockSize, ...data(count*4), ...pwd(4)]
         if (card.readOnly) return { ok: false, message: '密码写块失败：EM4100 为只读卡。', rxFrame: this.makeReply(tx, 0x08, [0xff]) }
+        if (card.em4100Mode) return { ok: false, message: '密码写块被拒绝：该 T5557 卡当前为 EM4100 模拟态，请先执行加密初始化(0x0C 0x13)！', rxFrame: this.makeReply(tx, 0x08, [0xff]) }
         const [, startBlk, count, blkLen] = payload
         const dataLen = count * 4
         const data = payload.slice(4, 4 + dataLen)
         const pwd = payload.slice(4 + dataLen, 8 + dataLen)
         if (!card.encrypted) {
           return { ok: false, message: '提示：卡片当前未加密，请先执行【加密初始化】(0x0C 0x13)。', rxFrame: this.makeReply(tx, 0x08, [0xff]) }
+        }
+        if (startBlk < 1 || count < 1 || startBlk + count > 7 || blkLen !== 4 || data.length < dataLen) {
+          return { ok: false, message: '密码写块参数越界（加密模式用户区为 Block 1~6）', rxFrame: this.makeReply(tx, 0x08, [0xff]) }
         }
         if (!addrEquals(pwd, card.password)) {
           return { ok: false, message: `密码认证失败：输入密码 ${bytesToHex(pwd)} 与卡片密钥不符！`, rxFrame: this.makeReply(tx, 0x08, [0xff]) }
@@ -1083,10 +1176,14 @@ export class FTableSimulator {
       case 0x09: {
         // 密码连续读多块 [page, startBlock, blockCount, blockSize, ...pwd(4)]
         if (card.readOnly) return { ok: false, message: '密码读块失败：EM4100 为只读卡。', rxFrame: this.makeReply(tx, 0x0a, [0xff]) }
+        if (card.em4100Mode) return { ok: false, message: '密码读块被拒绝：该 T5557 卡当前为 EM4100 模拟态！', rxFrame: this.makeReply(tx, 0x0a, [0xff]) }
         const [page, startBlk, count, blkLen] = payload
         const pwd = payload.slice(4, 8)
         if (!card.encrypted) {
           return { ok: false, message: '提示：卡片尚未加密，请先执行【加密初始化】。', rxFrame: this.makeReply(tx, 0x0a, [0xff]) }
+        }
+        if (startBlk < 0 || count < 1 || startBlk + count > 8 || blkLen !== 4) {
+          return { ok: false, message: '密码读块参数越界', rxFrame: this.makeReply(tx, 0x0a, [0xff]) }
         }
         if (!addrEquals(pwd, card.password)) {
           return { ok: false, message: `密码认证失败：输入密码 ${bytesToHex(pwd)} 错误！`, rxFrame: this.makeReply(tx, 0x0a, [0xff]) }
@@ -1102,15 +1199,17 @@ export class FTableSimulator {
         }
       }
       case 0x11: {
-        // 新卡配置写入 (8B EM4100 曼彻斯特编码配置)
+        // 新卡配置写入 (8B EM4100 曼彻斯特编码配置，写入后切换为 EM4100 模拟模式)
         if (card.readOnly) return { ok: false, message: '新卡制作失败：EM4100 不可改写，请换用 T5557 卡！', rxFrame: this.makeReply(tx, 0x12, [0xff]) }
         if (card.encrypted) return { ok: false, message: '新卡制作失败：请先对 T5557 执行解密初始化！', rxFrame: this.makeReply(tx, 0x12, [0xff]) }
         if (payload.length !== 8) return { ok: false, message: '新卡配置数据须为 8 字节', rxFrame: this.makeReply(tx, 0x12, [0xff]) }
         const decoded = decodeEm4100ConfigBytes(payload)
         if (!decoded) return { ok: false, message: '8 字节配置数据不符合 EM4100 同步头格式', rxFrame: this.makeReply(tx, 0x12, [0xff]) }
+        card.blocks[0] = [0x00, 0x14, 0x80, 0x40]
         card.blocks[1] = payload.slice(0, 4)
         card.blocks[2] = payload.slice(4, 8)
         card.cardNo = decoded
+        card.em4100Mode = true
         this.markStep('cmd_make')
         return { ok: true, message: `新卡参数写入成功！T5557 现模拟 EM4100 卡号：${decoded}`, rxFrame: this.makeReply(tx, 0x12, [0x01]), data: { cardNo: decoded } }
       }
@@ -1144,19 +1243,38 @@ export class FTableSimulator {
       return { ok: true, message: rt.antennaOn ? '13.56M 高频射频天线已打开' : '13.56M 高频射频天线已关闭', rxFrame: this.makeReply(tx, 0x1a, [0x01]) }
     }
     if (cmdCode === 0x99) {
-      this.state.hfProtocol = payload[0] === 0x02 ? '15693' : '14443A'
+      // 实板 protocal.c & rc632.c：0x01 = ISO15693 (mode_15693)，0x02 = ISO14443A (mode_14443A)，两者末尾均自动调用 PCD_AntennaON()
+      if (payload[0] !== 0x01 && payload[0] !== 0x02) {
+        return { ok: false, message: '协议配置参数错误：0x01 为 ISO15693，0x02 为 ISO14443A', rxFrame: this.makeReply(tx, 0x9a, [0xff]) }
+      }
+      this.state.hfProtocol = payload[0] === 0x01 ? '15693' : '14443A'
+      rt.antennaOn = true
       this.markStep('cmd_ant')
-      return { ok: true, message: `高频工作协议已切换为 ISO${this.state.hfProtocol}`, rxFrame: this.makeReply(tx, 0x9a, [0x01]) }
+      return { ok: true, message: `高频工作协议已切换为 ISO${this.state.hfProtocol}（CLRC632 已自动开启射频天线）`, rxFrame: this.makeReply(tx, 0x9a, [0x01]) }
     }
 
     if (!rt.antennaOn) {
       return { ok: false, message: '操作失败：请先打开 13.56M 天线（0x0C 0x19）。', rxFrame: this.makeReply(tx, cmdCode + 1, [0xff]) }
     }
 
+    const syncM1WalletBlock = (m1: HfM1Card) => {
+      const v = m1.walletFen >>> 0
+      const b0 = v & 0xff
+      const b1 = (v >>> 8) & 0xff
+      const b2 = (v >>> 16) & 0xff
+      const b3 = (v >>> 24) & 0xff
+      m1.blocks[0x3c] = [
+        b0, b1, b2, b3,
+        ~b0 & 0xff, ~b1 & 0xff, ~b2 & 0xff, ~b3 & 0xff,
+        b0, b1, b2, b3,
+        0x3c, 0xc3, 0x3c, 0xc3,
+      ]
+    }
+
     // ---- ISO14443A 分支 ----
     if ([0xb9, 0xbb, 0xbd, 0xc1, 0xd3, 0xc3, 0xc5, 0xc7, 0xc9, 0xcb, 0xcd, 0xd1].includes(cmdCode)) {
       if (this.state.hfProtocol !== '14443A') {
-        return { ok: false, message: '协议不匹配：当前芯片处于 ISO15693 模式，请先切换为 ISO14443A（0x0C 0x99 = 01）！', rxFrame: this.makeReply(tx, cmdCode + 1, [0xff]) }
+        return { ok: false, message: '协议不匹配：当前芯片处于 ISO15693 模式，请先切换为 ISO14443A（0x0C 0x99 = 02）！', rxFrame: this.makeReply(tx, cmdCode + 1, [0xff]) }
       }
       const m1 = this.getPresentM1Card()
       if (!m1) {
@@ -1191,28 +1309,35 @@ export class FTableSimulator {
           this.markStep('cmd_req')
           return { ok: true, message: `M1 卡一键激活成功，UID = ${bytesToHex(m1.uid)}`, rxFrame: this.makeReply(tx, 0xd4, [...m1.uid]), data: { uid: bytesToHex(m1.uid) } }
         case 0xc3: {
-          // 密钥认证 [keyMode(0x01=A / 0x02=B), blockAddr, key(6B), uid(4B)]
-          const keyMode = payload[0]
-          const blockAddr = payload[1]
+          // 实板 protocal.c L396-406：12B [扇区号(0..15), 相对块号(0..3), 6B 密钥, 4B UID]，以 Key B (0x61) 认证
+          if (payload.length !== 12) return { ok: false, message: '密钥验证参数长度须为 12 字节 (0x0C)', rxFrame: this.makeReply(tx, 0xc4, [0xff]) }
+          const sector = payload[0]
+          const relBlock = payload[1]
           const key = payload.slice(2, 8)
           const uid = payload.slice(8, 12)
-          const sector = Math.floor(blockAddr / 4)
-          const expectedKey = keyMode === 0x02 ? m1.keyB : m1.keyA
+          if (sector > 15 || relBlock > 3) {
+            return { ok: false, message: '扇区号(0~15)或相对块号(0~3)越界', rxFrame: this.makeReply(tx, 0xc4, [0xff]) }
+          }
+          const blockAddr = sector * 4 + relBlock
           if (!m1.selected) return { ok: false, message: '密钥验证失败：请先执行【激活】(0x0C 0xD3) 选中卡片。', rxFrame: this.makeReply(tx, 0xc4, [0xff]) }
           if (!addrEquals(uid, m1.uid)) return { ok: false, message: '密钥验证失败：UID 与感应区卡片不符。', rxFrame: this.makeReply(tx, 0xc4, [0xff]) }
-          const match = key.length === 6 && key.every((b, idx) => b === expectedKey[idx])
+          const match = key.length === 6 && key.every((b, idx) => b === m1.keyB[idx])
           if (!match) {
             m1.authedSector = null
             return { ok: false, message: `密钥验证失败：扇区 ${sector} 密钥 ${bytesToHex(key)} 不正确！`, rxFrame: this.makeReply(tx, 0xc4, [0xff]) }
           }
           m1.authedSector = sector
           this.markStep('cmd_auth')
-          return { ok: true, message: `扇区 ${sector}（块 ${blockAddr}）${keyMode === 0x02 ? 'Key B' : 'Key A'} 认证通过！`, rxFrame: this.makeReply(tx, 0xc4, [0x01]) }
+          return { ok: true, message: `扇区 ${sector} 块 ${relBlock}（绝对块 #${blockAddr}）Key B 认证通过！`, rxFrame: this.makeReply(tx, 0xc4, [0x01]) }
         }
         case 0xc7: {
-          // 读块 [blockAddr, count(1), len(0x10)]
-          const blockAddr = payload[0]
-          const sector = Math.floor(blockAddr / 4)
+          // 实板 protocal.c L432-455：3B [扇区号, 相对块号, 0x10] -> 19B [扇区号, 相对块号, 0x10, ...16B 数据]
+          if (payload.length !== 3) return { ok: false, message: '读块参数长度须为 3 字节 [扇区, 块号, 0x10]', rxFrame: this.makeReply(tx, 0xc8, [0xff]) }
+          const [sector, relBlock, byteLen] = payload
+          if (sector > 15 || relBlock > 3 || byteLen !== 0x10) {
+            return { ok: false, message: '读块参数错误（扇区 0~15，块号 0~3，块长 0x10）', rxFrame: this.makeReply(tx, 0xc8, [0xff]) }
+          }
+          const blockAddr = sector * 4 + relBlock
           if (m1.authedSector !== sector) {
             return { ok: false, message: `读块被拒绝：请先通过扇区 ${sector} 的密钥认证！`, rxFrame: this.makeReply(tx, 0xc8, [0xff]) }
           }
@@ -1220,43 +1345,59 @@ export class FTableSimulator {
           this.markStep('cmd_rw')
           return {
             ok: true,
-            message: `M1 读块 #${blockAddr} 成功：${bytesToHex(blk)}`,
-            rxFrame: this.makeReply(tx, 0xc8, [blockAddr, 0x01, 0x10, ...blk]),
+            message: `M1 读块 [扇区${sector}·块${relBlock} / #${blockAddr}] 成功：${bytesToHex(blk)}`,
+            rxFrame: this.makeReply(tx, 0xc8, [sector, relBlock, 0x10, ...blk]),
             data: { blockHex: bytesToHex(blk) },
           }
         }
         case 0xc5: {
-          // 写块 [blockAddr, count(1), len(0x10), ...16B]
-          const blockAddr = payload[0]
-          const sector = Math.floor(blockAddr / 4)
+          // 实板 protocal.c L467-488：19B [扇区号, 相对块号, 0x10, ...16B 数据]
+          if (payload.length !== 19) return { ok: false, message: '写块参数长度须为 19 字节 (0x13)', rxFrame: this.makeReply(tx, 0xc6, [0xff]) }
+          const [sector, relBlock, byteLen] = payload
+          if (sector > 15 || relBlock > 3 || byteLen !== 0x10) {
+            return { ok: false, message: '写块参数错误（扇区 0~15，块号 0~3，块长 0x10）', rxFrame: this.makeReply(tx, 0xc6, [0xff]) }
+          }
+          const blockAddr = sector * 4 + relBlock
           const data = payload.slice(3, 19)
-          if (blockAddr === 0) return { ok: false, message: '写块被拒绝：Block 0 为厂商固化只读块！', rxFrame: this.makeReply(tx, 0xc6, [0xff]) }
-          if (blockAddr % 4 === 3) return { ok: false, message: '安全保护：禁止直接覆盖密钥控制块（扇区尾块）。', rxFrame: this.makeReply(tx, 0xc6, [0xff]) }
+          if (blockAddr === 0) return { ok: false, message: '写块被拒绝：扇区 0 块 0 为厂商固化只读块！', rxFrame: this.makeReply(tx, 0xc6, [0xff]) }
+          if (relBlock === 3) return { ok: false, message: '安全保护：禁止直接覆盖密钥控制块（扇区尾块 3）。', rxFrame: this.makeReply(tx, 0xc6, [0xff]) }
           if (m1.authedSector !== sector) return { ok: false, message: `写块被拒绝：请先通过扇区 ${sector} 的密钥认证！`, rxFrame: this.makeReply(tx, 0xc6, [0xff]) }
-          if (data.length !== 16) return { ok: false, message: '写入数据长度必须为 16 字节', rxFrame: this.makeReply(tx, 0xc6, [0xff]) }
           m1.blocks[blockAddr] = [...data]
           this.markStep('cmd_rw')
-          return { ok: true, message: `M1 写块 #${blockAddr} 成功：${bytesToHex(data)}`, rxFrame: this.makeReply(tx, 0xc6, [0x01]) }
+          return { ok: true, message: `M1 写块 [扇区${sector}·块${relBlock} / #${blockAddr}] 成功：${bytesToHex(data)}`, rxFrame: this.makeReply(tx, 0xc6, [0x01]) }
         }
         case 0xc9: {
-          // 初始化钱包 (4B 初始余额，单位分)
+          // 初始化钱包 (4B 初始余额，实板自动寻卡/选卡/认证块 0x3C)
+          if (payload.length !== 4) return { ok: false, message: '初始化钱包参数长度须为 4 字节', rxFrame: this.makeReply(tx, 0xca, [0xff]) }
           const initVal = bytesToUint32(payload, 0)
+          m1.halted = false
+          m1.selected = true
+          m1.authedSector = 15
           m1.walletInited = true
           m1.walletFen = initVal
+          syncM1WalletBlock(m1)
           this.markStep('cmd_wallet')
-          return { ok: true, message: `M1 电子钱包初始化成功，初始余额 ¥${(m1.walletFen / 100).toFixed(2)}`, rxFrame: this.makeReply(tx, 0xca, [0x01]) }
+          return { ok: true, message: `M1 电子钱包(块 0x3C)初始化成功，初始余额 ¥${(m1.walletFen / 100).toFixed(2)}`, rxFrame: this.makeReply(tx, 0xca, [0x01]) }
         }
         case 0xcb: {
-          // 充值 (4B 金额，单位分)
+          // 充值 (4B 金额，实板自动寻卡/选卡/认证块 0x3C)
+          if (payload.length !== 4) return { ok: false, message: '充值参数长度须为 4 字节', rxFrame: this.makeReply(tx, 0xcc, [0xff]) }
           if (!m1.walletInited) return { ok: false, message: '请先执行【初始化钱包】(0x0C 0xC9)！', rxFrame: this.makeReply(tx, 0xcc, [0xff]) }
           const addFen = bytesToUint32(payload, 0)
+          m1.halted = false
+          m1.selected = true
+          m1.authedSector = 15
           m1.walletFen += addFen
+          syncM1WalletBlock(m1)
           this.markStep('cmd_wallet')
           return { ok: true, message: `钱包充值 ¥${(addFen / 100).toFixed(2)} 成功，当前余额 ¥${(m1.walletFen / 100).toFixed(2)}`, rxFrame: this.makeReply(tx, 0xcc, [0x01]), data: { balanceFen: m1.walletFen } }
         }
         case 0xcd: {
-          // 查询钱包余额 -> [4B UID, 4B 余额(分)]
+          // 查询钱包余额 -> [4B UID, 4B 余额]
           if (!m1.walletInited) return { ok: false, message: '钱包未初始化，请先点击【初始化】。', rxFrame: this.makeReply(tx, 0xce, [0xff]) }
+          m1.halted = false
+          m1.selected = true
+          m1.authedSector = 15
           this.markStep('cmd_wallet')
           return {
             ok: true,
@@ -1266,18 +1407,23 @@ export class FTableSimulator {
           }
         }
         case 0xd1: {
-          // 扣款 (4B 金额，单位分)
+          // 扣款 (4B 金额 -> 实板 protocal.c L760-764 仅返回 1 字节 0x01 或 0xFF)
+          if (payload.length !== 4) return { ok: false, message: '扣款参数长度须为 4 字节', rxFrame: this.makeReply(tx, 0xd2, [0xff]) }
           if (!m1.walletInited) return { ok: false, message: '钱包未初始化。', rxFrame: this.makeReply(tx, 0xd2, [0xff]) }
           const deductFen = bytesToUint32(payload, 0)
           if (m1.walletFen < deductFen) {
             return { ok: false, message: `余额不足！当前 ¥${(m1.walletFen / 100).toFixed(2)}，应付 ¥${(deductFen / 100).toFixed(2)}，请先充值。`, rxFrame: this.makeReply(tx, 0xd2, [0xff]) }
           }
+          m1.halted = false
+          m1.selected = true
+          m1.authedSector = 15
           m1.walletFen -= deductFen
+          syncM1WalletBlock(m1)
           this.markStep('cmd_park')
           return {
             ok: true,
             message: `扣款 ¥${(deductFen / 100).toFixed(2)} 成功，剩余余额 ¥${(m1.walletFen / 100).toFixed(2)}`,
-            rxFrame: this.makeReply(tx, 0xd2, [0x01, ...uint32ToBytes(m1.walletFen)]),
+            rxFrame: this.makeReply(tx, 0xd2, [0x01]),
             data: { balanceFen: m1.walletFen },
           }
         }
@@ -1286,7 +1432,7 @@ export class FTableSimulator {
 
     // ---- ISO15693 分支 ----
     if (this.state.hfProtocol !== '15693') {
-      return { ok: false, message: '协议不匹配：当前芯片处于 ISO14443A 模式，请先切换为 ISO15693（0x0C 0x99 = 02）！', rxFrame: this.makeReply(tx, cmdCode + 1, [0xff]) }
+      return { ok: false, message: '协议不匹配：当前芯片处于 ISO14443A 模式，请先切换为 ISO15693（0x0C 0x99 = 01）！', rxFrame: this.makeReply(tx, cmdCode + 1, [0xff]) }
     }
     const tags = this.getPresent15693Tags()
     if (tags.length === 0) {
@@ -1429,6 +1575,13 @@ export class FTableSimulator {
     if (cmdCategory !== 0x0c) return { ok: false, message: `900M 模块不支持指令类 0x${toHexByte(cmdCategory)}` }
 
     const minReadPower = rt.firmwareConfig.extras.UHF_MIN_READ_POWER ?? 8
+    const findUhfTagByUii = (uiiBytes: number[]): UhfTag | undefined => {
+      if (uiiBytes.length === 14) {
+        const targetHex = bytesToHex(uiiBytes)
+        return this.getPresentUhfTags().find((t) => bytesToHex([0x30, 0x00, ...t.epc]) === targetHex)
+      }
+      return undefined
+    }
 
     switch (cmdCode) {
       case 0x27: // 获取阅读器信息
@@ -1440,32 +1593,45 @@ export class FTableSimulator {
           data: { hw: 'v1.1', fw: 'v2.05', protocol: 'ISO18000-6C / EPC Gen2' },
         }
       case 0x3d: {
-        // 设置频段 [regionCode: 0=CN, 1=US, 2=EU, ...]
-        const map: Record<number, 'CN' | 'US' | 'EU'> = { 0: 'CN', 1: 'US', 2: 'EU' }
-        this.state.uhfRegion = map[payload[0]] ?? 'CN'
+        // 设置频段 7B（实板与指导书：00=中国920-925, 01=中国840-845, 02=ETSI 865-868, 03=定频922, 04=自定义）
+        if (payload.length !== 7 || payload[0] > 4) {
+          return { ok: false, message: '设置频段参数错误：须为 7 字节且频段码为 0x00~0x04', rxFrame: this.makeReply(tx, 0x3e, [0xff]) }
+        }
+        const map: Record<number, UhfRegionCode> = { 0: 'CN920', 1: 'CN840', 2: 'EU', 3: 'FIX922', 4: 'CUSTOM' }
+        const presetBytes: Record<UhfRegionCode, number[]> = {
+          CN920: [0x00, 0x01, 0x73, 0x01, 0x14, 0x02, 0x00],
+          CN840: [0x01, 0x01, 0x48, 0x01, 0x14, 0x02, 0x00],
+          EU: [0x02, 0x01, 0x45, 0x01, 0x08, 0x01, 0x00],
+          FIX922: [0x03, 0x01, 0x74, 0x00, 0x01, 0x01, 0x00],
+          CUSTOM: payload.slice(0, 7),
+        }
+        const region = map[payload[0]]
+        this.state.uhfRegion = region
+        const hasCustomParams = payload.slice(1).some((b) => b !== 0)
+        this.state.uhfFreqBytes = region === 'CUSTOM' || hasCustomParams ? payload.slice(0, 7) : [...presetBytes[region]]
         this.markStep('cmd_freq')
-        const names = { CN: '中国标准 (920~925 MHz)', US: '美国标准 (902~928 MHz)', EU: '欧洲标准 (865~868 MHz)' }
-        return { ok: true, message: `900M 工作频段已设为 ${names[this.state.uhfRegion]}`, rxFrame: this.makeReply(tx, 0x3e, [0x01]) }
+        const names: Record<UhfRegionCode, string> = {
+          CN920: '中国标准 (920~925 MHz)',
+          CN840: '中国标准 (840~845 MHz)',
+          EU: '欧洲标准 ETSI (865~868 MHz)',
+          FIX922: '定频模式 (922 MHz)',
+          CUSTOM: '自定义频段',
+        }
+        return { ok: true, message: `900M 工作频段已设为 ${names[region]}`, rxFrame: this.makeReply(tx, 0x3e, [0x01]) }
       }
       case 0x41: {
-        // 读取频段
-        const code = this.state.uhfRegion === 'CN' ? 0x00 : this.state.uhfRegion === 'US' ? 0x01 : 0x02
-        const freqBytes =
-          this.state.uhfRegion === 'CN'
-            ? [code, 0x01, 0x73, 0x01, 0x14, 0x02, 0x00]
-            : this.state.uhfRegion === 'US'
-              ? [code, 0x01, 0x62, 0x01, 0x22, 0x02, 0x00]
-              : [code, 0x01, 0x45, 0x01, 0x08, 0x01, 0x00]
+        // 读取频段 (7B)
         this.markStep('cmd_freq')
         return {
           ok: true,
           message: `当前频段：${this.state.uhfRegion}（发射功率 ${this.state.uhfPowerDbm} dBm）`,
-          rxFrame: this.makeReply(tx, 0x42, freqBytes),
+          rxFrame: this.makeReply(tx, 0x42, [...this.state.uhfFreqBytes]),
           data: { region: this.state.uhfRegion, powerDbm: this.state.uhfPowerDbm },
         }
       }
       case 0x39: {
         // 设置发射功率 [dbm]
+        if (payload.length !== 1) return { ok: false, message: '功率设置参数须为 1 字节', rxFrame: this.makeReply(tx, 0x3a, [0xff]) }
         const dbm = Math.max(5, Math.min(26, payload[0] ?? 20))
         this.state.uhfPowerDbm = dbm
         this.markStep('cmd_pwr')
@@ -1482,7 +1648,7 @@ export class FTableSimulator {
         }
       }
       case 0x01: {
-        // 单次寻卡
+        // 单次寻卡 -> 14B UII [0x30, 0x00, ...12B EPC]
         const tags = this.getPresentUhfTags()
         if (tags.length === 0) return { ok: false, message: '未检测到 UHF GEN2 标签，请先放置标签至陶瓷天线区。', rxFrame: this.makeReply(tx, 0x02, [0xff]) }
         if (this.state.uhfPowerDbm < minReadPower) {
@@ -1490,6 +1656,8 @@ export class FTableSimulator {
         }
         const tag = tags[0]
         const epcHex = bytesToHex(tag.epc)
+        const uii = [0x30, 0x00, ...tag.epc]
+        const uiiHex = bytesToHex(uii)
         this.state.uhfInventoryStats[tag.id] = {
           epcHex,
           count: (this.state.uhfInventoryStats[tag.id]?.count ?? 0) + 1,
@@ -1497,51 +1665,94 @@ export class FTableSimulator {
         }
         rt.antennaOn = true
         this.markStep('cmd_single')
-        return { ok: true, message: `UHF 单次寻卡成功，EPC = ${epcHex}`, rxFrame: this.makeReply(tx, 0x02, [0x30, 0x00, ...tag.epc]), data: { epcHex } }
+        return { ok: true, message: `UHF 单次寻卡成功，UII = ${uiiHex}`, rxFrame: this.makeReply(tx, 0x02, uii), data: { epcHex, uiiHex } }
       }
       case 0x03: {
-        // 自动寻卡设置 [enable(0/1), mode(1=单卡, 2=多卡), interval]
-        const enable = payload[0] === 0x01
-        const mode = payload[1] === 0x02 ? 'multi' : 'single'
-        this.state.uhfPollingMode = enable ? mode : 'off'
-        rt.antennaOn = enable
-        this.markStep('cmd_loop')
+        // 自动寻卡设置（实板 protocal.c L756：payload[0] == 0x01 启动，0x02 停止，其余一律返回 0xFF）
+        if (payload[0] === 0x01) {
+          if (payload[1] !== 0x01 && payload[1] !== 0x02) {
+            return { ok: false, message: '轮询模式参数错误：0x01 单卡循环，0x02 多卡循环', rxFrame: this.makeReply(tx, 0x04, [0xff]) }
+          }
+          const mode = payload[1] === 0x02 ? 'multi' : 'single'
+          this.state.uhfPollingMode = mode
+          rt.antennaOn = true
+          this.markStep('cmd_loop')
+          return {
+            ok: true,
+            message: `已启动 UHF ${mode === 'multi' ? '多卡' : '单卡'}循环轮询`,
+            rxFrame: this.makeReply(tx, 0x04, [0x01]),
+          }
+        }
+        if (payload[0] === 0x02) {
+          this.state.uhfPollingMode = 'off'
+          rt.antennaOn = false
+          this.markStep('cmd_loop')
+          return {
+            ok: true,
+            message: '已停止 UHF 循环轮询 (0x02)',
+            rxFrame: this.makeReply(tx, 0x04, [0x01]),
+          }
+        }
         return {
-          ok: true,
-          message: enable ? `已启动 UHF ${mode === 'multi' ? '多卡' : '单卡'}循环轮询` : '已停止 UHF 循环轮询',
-          rxFrame: this.makeReply(tx, 0x04, [0x01]),
+          ok: false,
+          message: `循环寻卡控制参数无效 (0x${toHexByte(payload[0] ?? 0)})：实板要求 0x01 启动、0x02 停止！`,
+          rxFrame: this.makeReply(tx, 0x04, [0xff]),
         }
       }
+      case 0x2c:
+      case 0x98:
+        // 上位机上传确认 ACK（实板不回帧）
+        return { ok: true, message: cmdCode === 0x2c ? '已接收自动寻卡上传确认 (0x0C 0x2C)' : '已接收 ETC 站点上传确认 (0x0C 0x98)' }
       case 0x35:
       case 0x37: {
-        // 锁定(35) / 解锁(37) [bank(1=EPC, 3=USER, 0=ACCESS), epc(12B), pwd(4B)]
-        const bank = payload[0]
-        const epc = payload.slice(1, 13)
-        const pwd = payload.slice(13, 17)
-        const tag = this.getPresentUhfTags().find((t) => bytesToHex(t.epc) === bytesToHex(epc))
-        if (!tag) return { ok: false, message: '未在天线区找到匹配该 EPC 的 UHF 标签。', rxFrame: this.makeReply(tx, cmdCode + 1, [0xff]) }
-        if (!addrEquals(pwd, tag.accessPwd)) return { ok: false, message: `访问密码错误（默认 00 00 00 00）！`, rxFrame: this.makeReply(tx, cmdCode + 1, [0xff]) }
+        // 锁定(35) / 解锁(37) 实板 19B(0x13): [area(1..5), 14B UII(2B PC + 12B EPC), 4B pwd]
+        // area: 1=灭活密钥区(kill), 2=存取密钥区(access), 3=UII/EPC区(epc), 4=TID区(tid), 5=USER区(user)
+        const area = payload[0]
+        if (area < 1 || area > 5 || payload.length < 19) {
+          return {
+            ok: false,
+            message: '锁区指令参数错误：区域码须为 1~5（1灭活/2存取/3EPC/4TID/5USER），载荷为 19 字节（含 14B UII + 4B 密码）',
+            rxFrame: this.makeReply(tx, cmdCode + 1, [0xff]),
+          }
+        }
+        const uii = payload.slice(1, payload.length - 4)
+        const pwd = payload.slice(payload.length - 4)
+        const tag = findUhfTagByUii(uii)
+        if (!tag) return { ok: false, message: '未在天线区找到匹配该 14 字节 UII 的 UHF 标签。', rxFrame: this.makeReply(tx, cmdCode + 1, [0xff]) }
+        if (!addrEquals(pwd, tag.accessPwd)) return { ok: false, message: '访问密码错误（默认 00 00 00 00）！', rxFrame: this.makeReply(tx, cmdCode + 1, [0xff]) }
         const lockVal = cmdCode === 0x35
-        if (bank === 1) tag.locks.epc = lockVal
-        else if (bank === 3) tag.locks.user = lockVal
-        else tag.locks.access = lockVal
+        const areaMap: Record<number, { key: keyof UhfTag['locks']; name: string }> = {
+          1: { key: 'kill', name: '灭活密钥区' },
+          2: { key: 'access', name: '存取密钥区' },
+          3: { key: 'epc', name: 'UII(EPC) 区' },
+          4: { key: 'tid', name: 'TID 区' },
+          5: { key: 'user', name: 'USER 区' },
+        }
+        const targetArea = areaMap[area]
+        tag.locks[targetArea.key] = lockVal
         this.markStep(lockVal ? 'cmd_lock' : 'cmd_unlock')
-        const bankName = bank === 1 ? 'EPC 区' : bank === 3 ? 'USER 区' : '访问密码区'
-        return { ok: true, message: `UHF 标签 ${bankName} 已${lockVal ? '锁定' : '解锁'}`, rxFrame: this.makeReply(tx, cmdCode + 1, [0x01]) }
+        return { ok: true, message: `UHF 标签 ${targetArea.name} 已${lockVal ? '锁定' : '解锁'}`, rxFrame: this.makeReply(tx, cmdCode + 1, [0x01]) }
       }
       case 0x2d:
       case 0x89: {
-        // 写存储区：2D 指定UID [bank, wordPtr, wordCnt, wordSize(2), ...data, ...epc(12B), ...pwd(4B)]
-        //           89 不指定UID [bank, wordPtr, wordCnt, wordSize(2), ...data, ...pwd(4B)]
+        // 写存储区：2D 指定UII [bank, wordPtr, wordCnt, 2, ...data(wordCnt*2), ...uii(14B), ...pwd(4B)]
+        //           89 不指定UII [bank, wordPtr, wordCnt, 2, ...data(wordCnt*2), ...pwd(4B)]
         const specifyUid = cmdCode === 0x2d
-        const [bank, wordPtr, wordCnt] = payload
+        const [bank, wordPtr, wordCnt, wordSize] = payload
+        if (wordSize !== 2 || wordCnt < 1) {
+          return { ok: false, message: '写块参数错误：字容量(Byte3)必须为 0x02', rxFrame: this.makeReply(tx, cmdCode + 1, [0xff]) }
+        }
         const byteLen = wordCnt * 2
+        const expectedLen = specifyUid ? 4 + byteLen + 14 + 4 : 4 + byteLen + 4
+        if (payload.length < expectedLen) {
+          return { ok: false, message: `写块载荷长度不足（期望 ${expectedLen} 字节）`, rxFrame: this.makeReply(tx, cmdCode + 1, [0xff]) }
+        }
         const data = payload.slice(4, 4 + byteLen)
-        const epc = specifyUid ? payload.slice(4 + byteLen, 16 + byteLen) : null
-        const pwd = specifyUid ? payload.slice(16 + byteLen, 20 + byteLen) : payload.slice(4 + byteLen, 8 + byteLen)
+        const uii = specifyUid ? payload.slice(4 + byteLen, payload.length - 4) : null
+        const pwd = payload.slice(payload.length - 4)
         const tags = this.getPresentUhfTags()
-        const tag = specifyUid ? tags.find((t) => epc && bytesToHex(t.epc) === bytesToHex(epc)) : tags[0]
-        if (!tag) return { ok: false, message: '未找到目标 UHF 标签。', rxFrame: this.makeReply(tx, cmdCode + 1, [0xff]) }
+        const tag = specifyUid ? (uii ? findUhfTagByUii(uii) : undefined) : tags[0]
+        if (!tag) return { ok: false, message: '未找到目标 UHF 标签（指定 UII 模式需携带 14B UII）。', rxFrame: this.makeReply(tx, cmdCode + 1, [0xff]) }
         if (bank === 2) return { ok: false, message: '写入拒绝：TID 存储区为芯片出厂固化只读区！', rxFrame: this.makeReply(tx, cmdCode + 1, [0xff]) }
         if (!addrEquals(pwd, tag.accessPwd)) return { ok: false, message: '访问密码校验失败！', rxFrame: this.makeReply(tx, cmdCode + 1, [0xff]) }
         if ((bank === 1 && tag.locks.epc) || (bank === 3 && tag.locks.user) || (bank === 0 && tag.locks.access)) {
@@ -1555,20 +1766,29 @@ export class FTableSimulator {
         return {
           ok: true,
           message: `UHF 写入成功（${bank === 1 ? 'EPC' : bank === 3 ? 'USER' : 'Reserved'} 区 字地址 ${wordPtr}）：${bytesToHex(data)}`,
-          rxFrame: this.makeReply(tx, cmdCode + 1, specifyUid ? [0x01] : [0x01, ...tag.epc]),
+          rxFrame: this.makeReply(tx, cmdCode + 1, specifyUid ? [0x01] : [0x01, 0x30, 0x00, ...tag.epc]),
         }
       }
       case 0x31:
       case 0x8b: {
-        // 读存储区：31 指定UID [bank, wordPtr, wordCnt, wordSize(2), ...epc(12B), ...pwd(4B)]
-        //           8B 不指定UID [bank, wordPtr, wordCnt, wordSize(2), ...pwd(4B)]
+        // 读存储区：31 指定UII [bank, wordPtr, wordCnt, 2, ...uii(14B), ...pwd(4B)]
+        //           8B 不指定UII [bank, wordPtr, wordCnt, 2, ...pwd(4B)]
         const specifyUid = cmdCode === 0x31
         const [bank, wordPtr, wordCnt, wordSize] = payload
+        if (wordSize !== 2 || wordCnt < 1) {
+          return { ok: false, message: '读块参数错误：字容量(Byte3)必须为 0x02', rxFrame: this.makeReply(tx, cmdCode + 1, [0xff]) }
+        }
+        const expectedLen = specifyUid ? 4 + 14 + 4 : 4 + 4
+        if (payload.length < expectedLen) {
+          return { ok: false, message: `读块载荷长度不足（期望 ${expectedLen} 字节）`, rxFrame: this.makeReply(tx, cmdCode + 1, [0xff]) }
+        }
         const byteLen = wordCnt * 2
-        const epc = specifyUid ? payload.slice(4, 16) : null
+        const uii = specifyUid ? payload.slice(4, payload.length - 4) : null
+        const pwd = payload.slice(payload.length - 4)
         const tags = this.getPresentUhfTags()
-        const tag = specifyUid ? tags.find((t) => epc && bytesToHex(t.epc) === bytesToHex(epc)) : tags[0]
-        if (!tag) return { ok: false, message: '未找到目标 UHF 标签。', rxFrame: this.makeReply(tx, cmdCode + 1, [0xff]) }
+        const tag = specifyUid ? (uii ? findUhfTagByUii(uii) : undefined) : tags[0]
+        if (!tag) return { ok: false, message: '未找到目标 UHF 标签（指定 UII 模式需携带 14B UII）。', rxFrame: this.makeReply(tx, cmdCode + 1, [0xff]) }
+        if (!addrEquals(pwd, tag.accessPwd)) return { ok: false, message: '访问密码校验失败！', rxFrame: this.makeReply(tx, cmdCode + 1, [0xff]) }
         const buf = bank === 1 ? tag.epc : bank === 2 ? tag.tid : bank === 3 ? tag.user : tag.accessPwd
         const byteStart = wordPtr * 2
         if (byteStart + byteLen > buf.length) return { ok: false, message: '读取字地址越界', rxFrame: this.makeReply(tx, cmdCode + 1, [0xff]) }
@@ -1580,19 +1800,38 @@ export class FTableSimulator {
           rxFrame: this.makeReply(
             tx,
             cmdCode + 1,
-            specifyUid ? [bank, wordPtr, wordCnt, wordSize, ...readData] : [bank, wordPtr, wordCnt, wordSize, ...readData, ...tag.epc],
+            specifyUid ? [bank, wordPtr, wordCnt, wordSize, ...readData] : [bank, wordPtr, wordCnt, wordSize, ...readData, 0x30, 0x00, ...tag.epc],
           ),
           data: { readHex: bytesToHex(readData) },
         }
       }
       case 0x95: {
-        // ETC 出入口启动 [1=入口, 2=出口]
+        // ETC 出入口启动 [1=进站, 2=出站]：实板 protocal.c L1116-1157 先回 0C 96 [01]，随后立即主动上报 0C 97 [01/02]
+        if (payload[0] !== 0x01 && payload[0] !== 0x02) {
+          return { ok: false, message: 'ETC 启动参数错误：0x01 为进站，0x02 为出站', rxFrame: this.makeReply(tx, 0x96, [0xff]) }
+        }
         const dir = payload[0] === 0x02 ? 'exit' : 'entry'
         this.markStep('cmd_etc')
+        const uploadFrame = buildFrame({
+          commType: tx.commType,
+          cmdType: CMD_TYPE_DOWN_DIRECT,
+          random: 0x00,
+          localId: rt.firmwareConfig.rs485Addr,
+          targetId: HOST_ADDR,
+          cmdCategory: 0x0c,
+          cmdCode: 0x97,
+          payload: [payload[0]],
+        })
         return {
           ok: true,
-          message: dir === 'entry' ? 'ETC 入口天线已激活，等待车载 OBU/标签通过' : 'ETC 出口天线已激活，等待车辆到达扣费',
+          message: dir === 'entry' ? 'ETC 入口天线已激活并主动上报进站信号 (0x0C 0x97 = 01)' : 'ETC 出口天线已激活并主动上报出站信号 (0x0C 0x97 = 02)',
           rxFrame: this.makeReply(tx, 0x96, [0x01]),
+          followUpUploads: [
+            {
+              frame: uploadFrame,
+              summary: dir === 'entry' ? '900M 模块主动上报 ETC 进站位置信息 (0x0C 0x97 = 01)' : '900M 模块主动上报 ETC 出站位置信息 (0x0C 0x97 = 02)',
+            },
+          ],
         }
       }
       default:
@@ -1650,12 +1889,22 @@ export class FTableSimulator {
         reason: `2.4G 无线通信超时：阅读器信道(${this.state.rf24gReaderChannel}) 与有源标签信道(${this.state.rf24gTagChannel}) 不一致！`,
       }
     }
+    if (this.state.rf24gReaderRate !== this.state.rf24gTagRate) {
+      const rateNames: Record<number, string> = { 1: '250Kbps', 2: '1Mbps', 3: '2Mbps' }
+      return {
+        ok: false,
+        reason: `2.4G 无线通信超时：阅读器空口速率(${rateNames[this.state.rf24gReaderRate] ?? this.state.rf24gReaderRate}) 与标签空口速率(${rateNames[this.state.rf24gTagRate] ?? this.state.rf24gTagRate}) 不一致！`,
+      }
+    }
     return { ok: true }
   }
 
   private handleRf24gReader(tx: ProtocolFrame): CommandExecutionResult {
     const { cmdCategory, cmdCode, payload } = tx
     const tagRt = this.state.modules.rf24gTag
+    const rateLabels: Record<number, string> = { 1: '250Kbps', 2: '1Mbps', 3: '2Mbps' }
+    const powerLabels: Record<number, string> = { 1: '0 dBm', 2: '-6 dBm', 3: '-12 dBm', 4: '-18 dBm' }
+    const baudCodeMap: Record<number, number> = { 9600: 1, 19200: 2, 38400: 3, 57600: 4, 115200: 5 }
 
     // 2.4G 远程 LED(0x06 0x31) & 蜂鸣器(0x06 0x2D) 控制
     if (cmdCategory === 0x06 && (cmdCode === 0x31 || cmdCode === 0x2d)) {
@@ -1689,36 +1938,51 @@ export class FTableSimulator {
     if (cmdCategory !== 0x0c) return { ok: false, message: `2.4G 阅读器不支持指令类 0x${toHexByte(cmdCategory)}` }
 
     switch (cmdCode) {
-      case 0x45: // 读取阅读器参数
+      case 0x45: {
+        // 读取阅读器参数 -> 8B [4B PID, 1B 波特率档, 1B 信道, 1B 速率(1~3), 1B 功率(1~4)]
         this.markStep('cmd_test')
+        const baudCode = baudCodeMap[this.state.modules.rf24gReader.firmwareConfig.baudRate] ?? 4
         return {
           ok: true,
-          message: `阅读器 ID=${bytesToHex(this.state.rf24gReaderId)}，信道=${this.state.rf24gReaderChannel}，速率档=${this.state.rf24gReaderRate}，功率档=${this.state.rf24gReaderPower}`,
+          message: `阅读器 ID=${bytesToHex(this.state.rf24gReaderId)}，信道=${this.state.rf24gReaderChannel}，速率=${rateLabels[this.state.rf24gReaderRate] ?? this.state.rf24gReaderRate}，功率=${powerLabels[this.state.rf24gReaderPower] ?? this.state.rf24gReaderPower}`,
           rxFrame: this.makeReply(tx, 0x46, [
             ...this.state.rf24gReaderId,
-            0x04,
+            baudCode,
             this.state.rf24gReaderChannel,
             this.state.rf24gReaderRate,
             this.state.rf24gReaderPower,
           ]),
         }
-      case 0x43: // 设置阅读器参数 [4B ID, ch, rate, power]
+      }
+      case 0x43: {
+        // 设置阅读器参数 7B [4B ID, ch(0..60), rate(1..3), power(1..4)]（严格对齐 reader.c L589-603）
+        const ch = payload[4]
+        const rate = payload[5]
+        const power = payload[6]
+        if (payload.length < 7 || ch > 60 || rate < 1 || rate > 3 || power < 1 || power > 4) {
+          return {
+            ok: false,
+            message: '阅读器参数越界：信道须为 0~60，速率须为 1(250K)/2(1M)/3(2M)，功率须为 1(0dBm)~4(-18dBm)',
+            rxFrame: this.makeReply(tx, 0x44, [0xff]),
+          }
+        }
         this.state.rf24gReaderId = [payload[0], payload[1], payload[2], payload[3]]
-        this.state.rf24gReaderChannel = payload[4] & 0x7f
-        this.state.rf24gReaderRate = payload[5] ?? 1
-        this.state.rf24gReaderPower = payload[6] ?? 1
+        this.state.rf24gReaderChannel = ch
+        this.state.rf24gReaderRate = rate
+        this.state.rf24gReaderPower = power
         this.markStep('cmd_set')
         return {
           ok: true,
-          message: `已更新 2.4G 阅读器参数：ID=${bytesToHex(this.state.rf24gReaderId)}，信道=${this.state.rf24gReaderChannel}`,
+          message: `已更新 2.4G 阅读器参数：ID=${bytesToHex(this.state.rf24gReaderId)}，信道=${ch}，速率=${rateLabels[rate]}，功率=${powerLabels[power]}`,
           rxFrame: this.makeReply(tx, 0x44, [0x01]),
         }
+      }
       case 0x47: // 重启阅读器
         this.markStep('cmd_set')
         return { ok: true, message: '2.4G 有源阅读器软重启完成', rxFrame: this.makeReply(tx, 0x48, [0x01]) }
 
       case 0x4d: {
-        // 搜索 2.4G 有源标签 (0x0B 转发)
+        // 搜索 2.4G 有源标签 (0x0B 转发) -> 10B [4B tagPID, 4B tagPID, 2B 电池电压(0x0139=3.13V)]
         const reach = this.isTagReachable()
         if (!reach.ok) {
           this.state.rf24gDiscoveredTags = []
@@ -1726,24 +1990,29 @@ export class FTableSimulator {
         }
         tagRt.lastTxRxAt = Date.now()
         const idHex = bytesToHex(this.state.rf24gTagId)
-        this.state.rf24gDiscoveredTags = [{ idHex, rssi: -38 }]
+        const voltageRaw = 0x0139 // 313 -> 3.13V，吻合指导书 L3229 示例
+        const voltageV = voltageRaw / 100
+        this.state.rf24gDiscoveredTags = [{ idHex, voltageV }]
         this.markStep('cmd_search')
         return {
           ok: true,
-          message: `无线搜索成功！发现 2.4G 有源标签 ${idHex}（信道 ${this.state.rf24gTagChannel}，RSSI -38 dBm）`,
-          rxFrame: this.makeReply(tx, 0x4e, [...this.state.rf24gTagId, ...this.state.rf24gReaderId, 0x01, 0x39]),
-          data: { tagIdHex: idHex },
+          message: `无线搜索成功！发现 2.4G 有源标签 ${idHex}（信道 ${this.state.rf24gTagChannel}，速率 ${rateLabels[this.state.rf24gTagRate]}，电池电压 ${voltageV.toFixed(2)} V）`,
+          rxFrame: this.makeReply(tx, 0x4e, [...this.state.rf24gTagId, ...this.state.rf24gTagId, ...uint16ToBytes(voltageRaw)]),
+          data: { tagIdHex: idHex, voltageV },
         }
       }
       case 0x4b: {
-        // 读取有源标签参数 [4B tagId]
+        // 读取有源标签参数 [4B tagId] -> 11B [4B tagId, 4B tagId, ch, rate, power]
         const reach = this.isTagReachable()
         if (!reach.ok) return { ok: false, message: reach.reason!, rxFrame: this.makeReply(tx, 0x4c, [0xff]) }
+        if (!addrEquals(payload.slice(0, 4), this.state.rf24gTagId)) {
+          return { ok: false, message: `目标标签 ID ${bytesToHex(payload.slice(0, 4))} 不在线`, rxFrame: this.makeReply(tx, 0x4c, [0xff]) }
+        }
         tagRt.lastTxRxAt = Date.now()
         this.markStep('cmd_param')
         return {
           ok: true,
-          message: `读取标签参数成功：ID=${bytesToHex(this.state.rf24gTagId)}，信道=${this.state.rf24gTagChannel}，功率档=${this.state.rf24gTagPower}`,
+          message: `读取标签参数成功：ID=${bytesToHex(this.state.rf24gTagId)}，信道=${this.state.rf24gTagChannel}，速率=${rateLabels[this.state.rf24gTagRate]}，功率=${powerLabels[this.state.rf24gTagPower]}`,
           rxFrame: this.makeReply(tx, 0x4c, [
             ...this.state.rf24gTagId,
             ...this.state.rf24gTagId,
@@ -1754,19 +2023,32 @@ export class FTableSimulator {
         }
       }
       case 0x49: {
-        // 设置有源标签参数 [4B oldId, 4B newId, ch, rate, power]
+        // 设置有源标签参数 11B [4B oldId, 4B newId, ch(0..60), rate(1..3), power(1..4)]（对齐 tag.c L533-565）
         const reach = this.isTagReachable()
         if (!reach.ok) return { ok: false, message: reach.reason!, rxFrame: this.makeReply(tx, 0x4a, [0xff]) }
         const oldId = [...this.state.rf24gTagId]
+        if (!addrEquals(payload.slice(0, 4), oldId)) {
+          return { ok: false, message: `目标标签 ID ${bytesToHex(payload.slice(0, 4))} 不在线`, rxFrame: this.makeReply(tx, 0x4a, [0xff]) }
+        }
+        const ch = payload[8]
+        const rate = payload[9]
+        const power = payload[10]
+        if (payload.length < 11 || ch > 60 || rate < 1 || rate > 3 || power < 1 || power > 4) {
+          return {
+            ok: false,
+            message: '标签参数越界：信道须为 0~60，速率须为 1~3，功率须为 1~4',
+            rxFrame: this.makeReply(tx, 0x4a, [...oldId, 0xff]),
+          }
+        }
         this.state.rf24gTagId = [payload[4], payload[5], payload[6], payload[7]]
-        this.state.rf24gTagChannel = payload[8] & 0x7f
-        this.state.rf24gTagRate = payload[9] ?? 1
-        this.state.rf24gTagPower = payload[10] ?? 1
+        this.state.rf24gTagChannel = ch
+        this.state.rf24gTagRate = rate
+        this.state.rf24gTagPower = power
         tagRt.lastTxRxAt = Date.now()
         this.markStep('cmd_param')
         return {
           ok: true,
-          message: `有源标签参数已更新：新ID=${bytesToHex(this.state.rf24gTagId)}，信道=${this.state.rf24gTagChannel}`,
+          message: `有源标签参数已更新：新ID=${bytesToHex(this.state.rf24gTagId)}，信道=${ch}，速率=${rateLabels[rate]}，功率=${powerLabels[power]}`,
           rxFrame: this.makeReply(tx, 0x4a, [...oldId, 0x01]),
         }
       }
@@ -1774,6 +2056,9 @@ export class FTableSimulator {
         // 重启有源标签
         const reach = this.isTagReachable()
         if (!reach.ok) return { ok: false, message: reach.reason!, rxFrame: this.makeReply(tx, 0x56, [0xff]) }
+        if (!addrEquals(payload.slice(0, 4), this.state.rf24gTagId)) {
+          return { ok: false, message: `目标标签 ID ${bytesToHex(payload.slice(0, 4))} 不在线`, rxFrame: this.makeReply(tx, 0x56, [0xff]) }
+        }
         this.state.rf24gTagLedOn = false
         this.state.rf24gTagBuzzerOn = false
         this.markStep('cmd_param')
@@ -1783,6 +2068,9 @@ export class FTableSimulator {
         // 写入标签存储区 [4B tagId, 2B addr, 1B len, ...data]
         const reach = this.isTagReachable()
         if (!reach.ok) return { ok: false, message: reach.reason!, rxFrame: this.makeReply(tx, 0x54, [0xff]) }
+        if (!addrEquals(payload.slice(0, 4), this.state.rf24gTagId)) {
+          return { ok: false, message: `目标标签 ID ${bytesToHex(payload.slice(0, 4))} 不在线`, rxFrame: this.makeReply(tx, 0x54, [0xff]) }
+        }
         const addr = bytesToUint16(payload, 4)
         const len = payload[6]
         const data = payload.slice(7, 7 + len)
@@ -1799,6 +2087,9 @@ export class FTableSimulator {
         // 读取标签存储区 [4B tagId, 2B addr, 1B len]
         const reach = this.isTagReachable()
         if (!reach.ok) return { ok: false, message: reach.reason!, rxFrame: this.makeReply(tx, 0x52, [0xff]) }
+        if (!addrEquals(payload.slice(0, 4), this.state.rf24gTagId)) {
+          return { ok: false, message: `目标标签 ID ${bytesToHex(payload.slice(0, 4))} 不在线`, rxFrame: this.makeReply(tx, 0x52, [0xff]) }
+        }
         const addr = bytesToUint16(payload, 4)
         const len = Math.max(1, Math.min(16, payload[6] ?? 2))
         const data = Array.from({ length: len }, (_, i) => this.state.rf24gTagEeprom[addr + i] ?? 0x00)
@@ -1834,45 +2125,90 @@ export class FTableSimulator {
         }
       case 0x87: // 恢复出厂设置
         this.state.barcodeReadMode = 'sense'
+        this.state.barcodeIntervalCode = 2
         this.state.barcodeIntervalMs = 500
+        this.state.barcodeLightMode = 'always_on'
         this.state.barcodeFillLight = true
+        this.state.barcodeTypeMode = 'all'
         this.state.barcodeEnable1D = true
         this.state.barcodeEnable2D = true
         this.markStep('cmd_ver')
         return { ok: true, message: '条码识读引擎已恢复出厂默认配置', rxFrame: this.makeReply(tx, 0x88, [0x01]) }
       case 0x73: {
-        // 识读模式
-        const modes: Record<number, BenchSnapshot['barcodeReadMode']> = { 1: 'trigger', 2: 'continuous', 3: 'command', 5: 'sense' }
-        this.state.barcodeReadMode = modes[payload[0]] ?? 'sense'
+        // 识读模式（实板 protocal.c L354-361：1一次触发 / 2按键保持 / 3开关持续 / 4持续识读 / 5自动感应）
+        const modes: Record<number, { mode: BenchSnapshot['barcodeReadMode']; label: string }> = {
+          1: { mode: 'trigger_once', label: '一次触发 (0x01)' },
+          2: { mode: 'key_hold', label: '按键保持 (0x02)' },
+          3: { mode: 'switch_cont', label: '开关持续 (0x03)' },
+          4: { mode: 'continuous', label: '持续识读 (0x04)' },
+          5: { mode: 'sense', label: '自动感应 (0x05)' },
+        }
+        const hit = payload.length === 1 ? modes[payload[0]] : undefined
+        if (!hit) {
+          return { ok: false, message: '识读模式参数无效：须为 0x01~0x05', rxFrame: this.makeReply(tx, 0x74, [0xff]) }
+        }
+        this.state.barcodeReadMode = hit.mode
         this.markStep('cmd_mode')
-        return { ok: true, message: `条码识读模式已切换为【${this.state.barcodeReadMode}】`, rxFrame: this.makeReply(tx, 0x74, [0x01]) }
+        return { ok: true, message: `条码识读模式已切换为【${hit.label}】`, rxFrame: this.makeReply(tx, 0x74, [0x01]) }
       }
       case 0x75: {
-        // 持续识读间隔 (单位 100ms)
-        this.state.barcodeIntervalMs = Math.max(100, (payload[0] ?? 5) * 100)
+        // 持续识读间隔（实板 protocal.c L387-394：1无间隔 / 2=0.5s / 3=1s / 4=2s，>4 返回 0xFF）
+        const intervals: Record<number, { code: 1 | 2 | 3 | 4; ms: number; label: string }> = {
+          1: { code: 1, ms: 0, label: '无间隔 (0x01)' },
+          2: { code: 2, ms: 500, label: '0.5 秒 (0x02)' },
+          3: { code: 3, ms: 1000, label: '1 秒 (0x03)' },
+          4: { code: 4, ms: 2000, label: '2 秒 (0x04)' },
+        }
+        const hit = payload.length === 1 ? intervals[payload[0]] : undefined
+        if (!hit) {
+          return { ok: false, message: '持续识读间隔参数无效：实板仅支持 1(无间隔)/2(0.5s)/3(1s)/4(2s)', rxFrame: this.makeReply(tx, 0x76, [0xff]) }
+        }
+        this.state.barcodeIntervalCode = hit.code
+        this.state.barcodeIntervalMs = hit.ms
         this.markStep('cmd_int')
-        return { ok: true, message: `持续识读间隔已设为 ${this.state.barcodeIntervalMs} ms`, rxFrame: this.makeReply(tx, 0x76, [0x01]) }
+        return { ok: true, message: `持续识读间隔已设为 ${hit.label}`, rxFrame: this.makeReply(tx, 0x76, [0x01]) }
       }
       case 0x77: {
-        // 补光照明设置
-        this.state.barcodeFillLight = payload[0] === 0x01
+        // 补光照明设置（实板 protocal.c L419-425：1常亮 / 2无照明 / 3识读时亮，其他报 0xFF）
+        const styles: Record<number, { mode: BenchSnapshot['barcodeLightMode']; label: string }> = {
+          1: { mode: 'always_on', label: '常亮照明 (0x01)' },
+          2: { mode: 'off', label: '无照明 (0x02)' },
+          3: { mode: 'on_read', label: '识读时亮 (0x03)' },
+        }
+        const hit = payload.length === 1 ? styles[payload[0]] : undefined
+        if (!hit) {
+          return { ok: false, message: '补光模式参数无效：实板仅支持 1(常亮)/2(无照明)/3(识读时亮)', rxFrame: this.makeReply(tx, 0x78, [0xff]) }
+        }
+        this.state.barcodeLightMode = hit.mode
+        this.state.barcodeFillLight = hit.mode === 'always_on'
         this.markStep('cmd_light')
-        return { ok: true, message: `条码摄像头白光补光灯已${this.state.barcodeFillLight ? '打开' : '关闭'}`, rxFrame: this.makeReply(tx, 0x78, [0x01]) }
+        return { ok: true, message: `条码摄像头补光模式已设为【${hit.label}】`, rxFrame: this.makeReply(tx, 0x78, [0x01]) }
       }
       case 0x79: {
-        // 码制禁止/使能 [bit0=1D, bit1=2D] 或 [codeType]
-        const mask = payload[0] ?? 0x03
-        this.state.barcodeEnable1D = (mask & 0x01) !== 0
-        this.state.barcodeEnable2D = (mask & 0x02) !== 0
+        // 码制选择（实板 protocal.c L450-457：1允许所有码 / 2默认类型 / 3禁止一维码 / 4允许一维码）
+        const types: Record<number, { mode: BenchSnapshot['barcodeTypeMode']; en1d: boolean; label: string }> = {
+          1: { mode: 'all', en1d: true, label: '允许所有条码 (0x01)' },
+          2: { mode: 'default', en1d: true, label: '默认条码类型 (0x02)' },
+          3: { mode: 'no_1d', en1d: false, label: '禁止一维码 (0x03)' },
+          4: { mode: 'allow_1d', en1d: true, label: '允许一维码 (0x04)' },
+        }
+        const hit = payload.length === 1 ? types[payload[0]] : undefined
+        if (!hit) {
+          return { ok: false, message: '码制参数无效：实板仅支持 1(允许所有)/2(默认)/3(禁止一维码)/4(允许一维码)', rxFrame: this.makeReply(tx, 0x7a, [0xff]) }
+        }
+        this.state.barcodeTypeMode = hit.mode
+        this.state.barcodeEnable1D = hit.en1d
+        this.state.barcodeEnable2D = true
         this.markStep('cmd_sel')
         return {
           ok: true,
-          message: `码制过滤已生效：一维码(${this.state.barcodeEnable1D ? '允许' : '禁止'}) / 二维码(${this.state.barcodeEnable2D ? '允许' : '禁止'})`,
+          message: `码制配置已生效：【${hit.label}】（一维码:${hit.en1d ? '允许' : '禁止'} / 二维码:允许）`,
           rxFrame: this.makeReply(tx, 0x7a, [0x01]),
         }
       }
       case 0x7b: {
         // 金额充值 (2B 分)
+        if (payload.length !== 2) return { ok: false, message: '充值参数长度须为 2 字节', rxFrame: this.makeReply(tx, 0x7c, [0xff]) }
         const addFen = bytesToUint16(payload, 0)
         this.state.barcodeBalanceFen += addFen
         this.markStep('cmd_topup')
@@ -1899,18 +2235,27 @@ export class FTableSimulator {
         this.markStep('cmd_paystart')
         return { ok: true, message: '收银模块已进入【等待扫描付款码】状态，请将付款码道具对准扫码窗！', rxFrame: this.makeReply(tx, 0x82, [0x01]) }
       }
+      case 0x7e:
+      case 0x8e:
+        // 上位机上传确认 ACK（实板不回帧）
+        return { ok: true, message: cmdCode === 0x7e ? '已收到扣费金额确认 ACK (0x0C 0x7E)' : '已收到扫码数据确认 ACK (0x0C 0x8E)' }
       case 0x83: {
-        // 下发 6 位支付密码 (6B ASCII)
+        // 下发 6 位支付密码 (6B ASCII；实板 protocal.c L596-611 失败一律回 1B 0xFF，成功回 3B [0x01, 2B 余额])
         const pin = bytesToAscii(payload.slice(0, 6))
-        const expectedPin = String(rt.firmwareConfig.extras.BARCODE_PAY_PIN ?? 123456)
+        const expectedPin =
+          rt.firmwareConfig.rawExtras?.BARCODE_PAY_PIN ??
+          String(rt.firmwareConfig.extras.BARCODE_PAY_PIN ?? 123456).padStart(6, '0')
+        if (payload.length !== 6) {
+          return { ok: false, message: '支付密码长度须为 6 字节 ASCII', rxFrame: this.makeReply(tx, 0x84, [0xff]) }
+        }
         if (this.state.barcodePendingPayFen <= 0) {
-          return { ok: false, message: '当前无待扣费订单，请先启动付款并扫描付款码。', rxFrame: this.makeReply(tx, 0x84, [0xff, 0, 0]) }
+          return { ok: false, message: '当前无待扣费订单，请先启动付款并扫描付款码。', rxFrame: this.makeReply(tx, 0x84, [0xff]) }
         }
         if (pin !== expectedPin) {
-          return { ok: false, message: `支付密码错误！（提示：当前固件配置密码为 ${expectedPin}）`, rxFrame: this.makeReply(tx, 0x84, [0xff, ...uint16ToBytes(this.state.barcodeBalanceFen)]) }
+          return { ok: false, message: `支付密码错误！（提示：当前固件配置密码为 ${expectedPin}）`, rxFrame: this.makeReply(tx, 0x84, [0xff]) }
         }
         if (this.state.barcodeBalanceFen < this.state.barcodePendingPayFen) {
-          return { ok: false, message: '账户余额不足，扣费失败！', rxFrame: this.makeReply(tx, 0x84, [0xfe, ...uint16ToBytes(this.state.barcodeBalanceFen)]) }
+          return { ok: false, message: '账户余额不足，扣费失败！', rxFrame: this.makeReply(tx, 0x84, [0xff]) }
         }
         const paid = this.state.barcodePendingPayFen
         this.state.barcodeBalanceFen -= paid
@@ -1942,12 +2287,7 @@ export class FTableSimulator {
     }
     // 码制过滤校验
     if (prop.kind === '1d' && !this.state.barcodeEnable1D) {
-      const msg = `扫码被忽略：一维码识读已被【禁用】(0x0C 0x79)，未触发数据上传。`
-      this.addEvent('warn', msg)
-      return { ok: false, message: msg }
-    }
-    if (prop.kind === 'qr' && !this.state.barcodeEnable2D) {
-      const msg = `扫码被忽略：二维码识读已被【禁用】(0x0C 0x79)，未触发数据上传。`
+      const msg = `扫码被忽略：一维码识读已被【禁止】(0x0C 0x79 = 03)，未触发数据上传。`
       this.addEvent('warn', msg)
       return { ok: false, message: msg }
     }
@@ -1958,10 +2298,11 @@ export class FTableSimulator {
     this.markStep('cmd_scan')
 
     const commType = this.state.busMode === 'RS485' ? COMM_TYPE_RS485 : COMM_TYPE_RS232
-    // 主动上传 0x0C 0x8D
+    // 主动上传 0x0C 0x8D（实板 protocal.c L191 rand = 0x00）
     const uploadFrame = buildFrame({
       commType,
       cmdType: CMD_TYPE_DOWN_DIRECT,
+      random: 0x00,
       localId: rt.firmwareConfig.rs485Addr,
       targetId: HOST_ADDR,
       cmdCategory: 0x0c,
@@ -1970,20 +2311,23 @@ export class FTableSimulator {
     })
     this.recordProtocol('UPLOAD', uploadFrame, `条码模块主动上传 [${prop.kind === '1d' ? '一维码' : '二维码'}]：${prop.code}`, true)
 
-    // 如果处于扫码付费等待态且是付款码，同时上传扣费金额帧 0x0C 0x7D
-    if (this.state.barcodePayWaiting && prop.payAmountFen) {
-      this.state.barcodePendingPayFen = prop.payAmountFen
+    // 实板 protocal.c L198-209：解析 ftpay-DDDD 4 位十进制金额（如 ftpay-0100 -> 100 = 0x00 0x64，rand = 0x00）
+    const payMatch = prop.code.match(/^ftpay-(\d{4})$/)
+    const parsedPayFen = payMatch ? Number.parseInt(payMatch[1], 10) : (prop.payAmountFen ?? 0)
+    if (this.state.barcodePayWaiting && parsedPayFen > 0) {
+      this.state.barcodePendingPayFen = parsedPayFen
       const payFrame = buildFrame({
         commType,
         cmdType: CMD_TYPE_DOWN_DIRECT,
+        random: 0x00,
         localId: rt.firmwareConfig.rs485Addr,
         targetId: HOST_ADDR,
         cmdCategory: 0x0c,
         cmdCode: 0x7d,
-        payload: uint16ToBytes(prop.payAmountFen),
+        payload: uint16ToBytes(parsedPayFen),
       })
-      this.recordProtocol('UPLOAD', payFrame, `上传待扣费金额：¥${(prop.payAmountFen / 100).toFixed(2)}，等待下发支付密码`, true)
-      const msg = `已扫描付款码 ${prop.code}（待付 ¥${(prop.payAmountFen / 100).toFixed(2)}），请输入 6 位密码确认支付！`
+      this.recordProtocol('UPLOAD', payFrame, `上传待扣费金额：${parsedPayFen} 分 (¥${(parsedPayFen / 100).toFixed(2)})，等待下发支付密码`, true)
+      const msg = `已扫描付款码 ${prop.code}（待付 ¥${(parsedPayFen / 100).toFixed(2)} / 0x${parsedPayFen.toString(16).toUpperCase().padStart(4, '0')}），请输入 6 位密码确认支付！`
       this.addEvent('ok', msg)
       return { ok: true, message: msg }
     }
@@ -2006,11 +2350,11 @@ export class FTableSimulator {
 
     switch (cmdCode) {
       case 0x57: {
-        // 录入图像
+        // 录入图像（实板 protocal.c 失败统一回 0xFF）
         const finger = this.getPresentFinger()
         if (!finger) {
           this.state.fpImageCaptured = false
-          return { ok: false, message: '采图失败：光学窗口未检测到手指按压，请先在道具栏选择手指！', rxFrame: this.makeReply(tx, 0x58, [0x02]) }
+          return { ok: false, message: '采图失败：光学窗口未检测到手指按压，请先在道具栏选择手指！', rxFrame: this.makeReply(tx, 0x58, [0xff]) }
         }
         this.state.fpImageCaptured = true
         this.markStep('cmd_enroll1')
@@ -2030,12 +2374,12 @@ export class FTableSimulator {
         return { ok: true, message: `已提取指纹特征并存入 CharBuffer${bufId}`, rxFrame: this.makeReply(tx, 0x5a, [0x01]) }
       }
       case 0x61: {
-        // 合并特征生成模板
+        // 合并特征生成模板（实板失败统一回 0xFF）
         if (!this.state.fpCharBuf1 || !this.state.fpCharBuf2) {
           return { ok: false, message: '生成模板失败：需先完成 2 次采图并分别生成 CharBuffer1 与 CharBuffer2！', rxFrame: this.makeReply(tx, 0x62, [0xff]) }
         }
         if (this.state.fpCharBuf1 !== this.state.fpCharBuf2) {
-          return { ok: false, message: '特征合并失败：两次按压的不是同一枚手指，无法合成模板！', rxFrame: this.makeReply(tx, 0x62, [0x0a]) }
+          return { ok: false, message: '特征合并失败：两次按压的不是同一枚手指，无法合成模板！', rxFrame: this.makeReply(tx, 0x62, [0xff]) }
         }
         this.state.fpMergedTemplate = this.state.fpCharBuf1
         this.markStep('cmd_enroll2')
@@ -2098,7 +2442,7 @@ export class FTableSimulator {
         return {
           ok: false,
           message: '指纹库未找到匹配模板（比对失败 / 陌生指纹）',
-          rxFrame: this.makeReply(tx, 0x5e, [0x09, 0x00, 0x00]),
+          rxFrame: this.makeReply(tx, 0x5e, [0xff, 0x00, 0x00]),
           data: { matched: false },
         }
       }

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { bytesToHex, hexToBytes, uint16ToBytes } from '../../core/protocol'
 import type { BenchSnapshot, FTableSimulator } from '../../core/simulator'
 
@@ -12,7 +12,7 @@ const props = defineProps<{
 const lastStatus = ref('等待操作')
 const lastOk = ref<boolean | null>(null)
 
-// 阅读器参数
+// 阅读器参数（1 基速率/功率，信道 0~60）
 const readerIdHex = ref(bytesToHex(props.state.rf24gReaderId))
 const readerCh = ref(props.state.rf24gReaderChannel)
 const readerRate = ref(props.state.rf24gReaderRate)
@@ -24,6 +24,28 @@ const newTagIdHex = ref(bytesToHex(props.state.rf24gTagId))
 const tagCh = ref(props.state.rf24gTagChannel)
 const tagRate = ref(props.state.rf24gTagRate)
 const tagPwr = ref(props.state.rf24gTagPower)
+
+watch(
+  () => [
+    props.state.rf24gReaderChannel,
+    props.state.rf24gReaderRate,
+    props.state.rf24gReaderPower,
+    props.state.rf24gTagChannel,
+    props.state.rf24gTagRate,
+    props.state.rf24gTagPower,
+    bytesToHex(props.state.rf24gTagId),
+  ],
+  () => {
+    readerCh.value = props.state.rf24gReaderChannel
+    readerRate.value = props.state.rf24gReaderRate
+    readerPwr.value = props.state.rf24gReaderPower
+    tagCh.value = props.state.rf24gTagChannel
+    tagRate.value = props.state.rf24gTagRate
+    tagPwr.value = props.state.rf24gTagPower
+    targetTagIdHex.value = bytesToHex(props.state.rf24gTagId)
+    newTagIdHex.value = bytesToHex(props.state.rf24gTagId)
+  },
+)
 
 // EEPROM 读写
 const eepromAddrHex = ref('FB00')
@@ -153,8 +175,16 @@ function cmdControlBuzzer(on: boolean) {
     <div class="cmd-strip">
       <button type="button" class="btn-outline" @click="cmdTest">串口测试 (0C 17)</button>
       <button type="button" class="btn-primary" @click="cmdSearchTags">搜索 2.4G 标签 (0C 4D)</button>
-      <span class="antenna-pill" :class="{ on: state.rf24gReaderChannel === state.rf24gTagChannel && sim.isModulePowered('rf24gTag') }">
-        阅读器 CH{{ state.rf24gReaderChannel }} ↔ 标签 CH{{ state.rf24gTagChannel }}
+      <span
+        class="antenna-pill"
+        :class="{
+          on:
+            state.rf24gReaderChannel === state.rf24gTagChannel &&
+            state.rf24gReaderRate === state.rf24gTagRate &&
+            sim.isModulePowered('rf24gTag'),
+        }"
+      >
+        阅读器 CH{{ state.rf24gReaderChannel }}/R{{ state.rf24gReaderRate }} ↔ 标签 CH{{ state.rf24gTagChannel }}/R{{ state.rf24gTagRate }}
       </span>
     </div>
 
@@ -163,20 +193,20 @@ function cmdControlBuzzer(on: boolean) {
       <h4>实验 4.1 · 2.4G 有源阅读器参数读写与重启</h4>
       <div class="form-grid-2">
         <label>阅读器无线 ID (4B HEX)<input v-model="readerIdHex" type="text" class="mono-input" /></label>
-        <label>无线通信信道 (0~125，默认 55)<input v-model.number="readerCh" type="number" min="0" max="125" /></label>
-        <label>空中速率
+        <label>无线通信信道 (0~60，默认 55)<input v-model.number="readerCh" type="number" min="0" max="60" /></label>
+        <label>空中速率（实板 1~3）
           <select v-model.number="readerRate">
-            <option :value="0">250 kbps</option>
-            <option :value="1">1 Mbps</option>
-            <option :value="2">2 Mbps</option>
+            <option :value="1">01 · 250 kbps</option>
+            <option :value="2">02 · 1 Mbps</option>
+            <option :value="3">03 · 2 Mbps</option>
           </select>
         </label>
-        <label>发射功率档位
+        <label>发射功率档位（实板 1~4）
           <select v-model.number="readerPwr">
-            <option :value="0">0 (-18 dBm)</option>
-            <option :value="1">1 (-12 dBm)</option>
-            <option :value="2">2 (-6 dBm)</option>
-            <option :value="3">3 (0 dBm)</option>
+            <option :value="1">01 · 0 dBm</option>
+            <option :value="2">02 · -6 dBm</option>
+            <option :value="3">03 · -12 dBm</option>
+            <option :value="4">04 · -18 dBm</option>
           </select>
         </label>
       </div>
@@ -193,15 +223,27 @@ function cmdControlBuzzer(on: boolean) {
       <div class="form-grid-2">
         <label>当前目标标签 ID<input v-model="targetTagIdHex" type="text" class="mono-input" /></label>
         <label>修改后新标签 ID<input v-model="newTagIdHex" type="text" class="mono-input" /></label>
-        <label>标签无线信道 (0~125)<input v-model.number="tagCh" type="number" min="0" max="125" /></label>
-        <label>标签发射功率档位
-          <select v-model.number="tagPwr">
-            <option :value="0">0 (-18 dBm)</option>
-            <option :value="1">1 (-12 dBm)</option>
-            <option :value="2">2 (-6 dBm)</option>
-            <option :value="3">3 (0 dBm)</option>
+        <label>标签无线信道 (0~60)<input v-model.number="tagCh" type="number" min="0" max="60" /></label>
+        <label>标签空中速率（须与阅读器一致）
+          <select v-model.number="tagRate">
+            <option :value="1">01 · 250 kbps</option>
+            <option :value="2">02 · 1 Mbps</option>
+            <option :value="3">03 · 2 Mbps</option>
           </select>
         </label>
+        <label>标签发射功率档位（实板 1~4）
+          <select v-model.number="tagPwr">
+            <option :value="1">01 · 0 dBm</option>
+            <option :value="2">02 · -6 dBm</option>
+            <option :value="3">03 · -12 dBm</option>
+            <option :value="4">04 · -18 dBm</option>
+          </select>
+        </label>
+      </div>
+      <div v-if="state.rf24gDiscoveredTags.length" class="result-strip ok">
+        <span>已发现在线标签：</span>
+        <code>{{ state.rf24gDiscoveredTags[0].idHex }}</code>
+        <span> · 电池电压 {{ state.rf24gDiscoveredTags[0].voltageV.toFixed(2) }} V</span>
       </div>
       <div class="action-row">
         <button type="button" class="btn-outline" @click="cmdReadTagParam">读取标签参数 (0C 4B)</button>

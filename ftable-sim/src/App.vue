@@ -9,9 +9,10 @@ import {
   saveWorkspace,
 } from './core/persistence'
 import { FTableSimulator, createInitialBenchState } from './core/simulator'
+import { resolveSourceForFrame, type SourceAnchor, type SourceJumpRequest } from './core/sourceCatalog'
 import FTableWorkbench from './components/FTableWorkbench.vue'
 import ProtocolAnalyzer from './components/ProtocolAnalyzer.vue'
-import FirmwareFlasher from './components/FirmwareFlasher.vue'
+import FirmwareFlasher, { type StudioSubMode } from './components/FirmwareFlasher.vue'
 import LabGuidePanel from './components/LabGuidePanel.vue'
 import HostLf125k from './components/host/HostLf125k.vue'
 import HostHf1356m from './components/host/HostHf1356m.vue'
@@ -30,6 +31,8 @@ const activeChapter = ref<ChapterId>(initialUi.activeChapter)
 const activeExpId = ref<string>(initialUi.activeExpId)
 const rightTab = ref<'host' | 'protocol' | 'flasher' | 'guide'>(initialUi.rightTab)
 const flasherModule = ref<ModuleId>(initialUi.flasherModule)
+const flasherSubMode = ref<StudioSubMode>('quick')
+const sourceJump = ref<SourceJumpRequest | null>(null)
 const resetEpoch = ref(0)
 const nowTick = ref(Date.now())
 const lastSavedLabel = ref(restored ? '已从本地存档恢复' : '自动存档已开启')
@@ -82,6 +85,7 @@ function persistNow() {
 function handleFactoryReset() {
   clearSavedWorkspace()
   sim.resetToFactory()
+  sourceJump.value = null
   resetEpoch.value += 1
   flasherModule.value = activeExperiment.value.requiredModules[0]
   persistNow()
@@ -91,6 +95,42 @@ function handleFactoryReset() {
 function openFlasherFor(modId: ModuleId) {
   flasherModule.value = modId
   rightTab.value = 'flasher'
+}
+
+function openSourceJump(req: SourceJumpRequest) {
+  flasherModule.value = req.moduleId
+  sourceJump.value = { ...req }
+  flasherSubMode.value = 'real'
+  rightTab.value = 'flasher'
+}
+
+function openSourceAnchor(anchor: SourceAnchor) {
+  openSourceJump({
+    moduleId: anchor.moduleId,
+    file: anchor.file,
+    funcName: anchor.funcName,
+    startLine: anchor.startLine,
+    endLine: anchor.endLine,
+    title: anchor.label,
+  })
+}
+
+function inspectLatestFrameSource() {
+  const latest = state.protocolLogs[0]?.frame
+  if (!latest) return
+  const liveAddrs: Partial<Record<ModuleId, readonly number[]>> = {}
+  for (const [id, rt] of Object.entries(state.modules)) {
+    liveAddrs[id as ModuleId] = rt.firmwareConfig.rs485Addr
+  }
+  const req = resolveSourceForFrame(latest, liveAddrs)
+  if (req) openSourceJump(req)
+}
+
+function openExperimentFromChallenge(expId: string) {
+  activeExpId.value = expId
+  rightTab.value = 'host'
+  const exp = getExperimentById(expId)
+  notify('info', `已切换至实验 ${exp.code}《${exp.title}》，可点击【一键装配本实验】实测验证！`)
 }
 
 const activeStepDone = computed(
@@ -239,7 +279,7 @@ onUnmounted(() => {
             协议分析仪 <em v-if="state.protocolLogs.length" class="tab-badge">{{ state.protocolLogs.length }}</em>
           </button>
           <button type="button" :class="{ active: rightTab === 'flasher' }" @click="rightTab = 'flasher'">
-            源码与 J-Link 烧录
+            源码学习与烧录
           </button>
           <button type="button" :class="{ active: rightTab === 'guide' }" @click="rightTab = 'guide'">
             实验指导 <em class="tab-badge">{{ activeStepDone }}/{{ activeExperiment.steps.length }}</em>
@@ -260,20 +300,46 @@ onUnmounted(() => {
             <div v-if="state.protocolLogs.length" class="mini-proto-strip" @click="rightTab = 'protocol'">
               <span class="dir-tag" :class="state.protocolLogs[0].direction.toLowerCase()">{{ state.protocolLogs[0].direction }}</span>
               <code>{{ state.protocolLogs[0].hex || state.protocolLogs[0].summary }}</code>
-              <small>点看逐字节解析 →</small>
+              <button
+                v-if="state.protocolLogs[0].frame"
+                type="button"
+                class="mini-src-pill"
+                title="直接定位到实板处理该报文的 C 函数源码"
+                @click.stop="inspectLatestFrameSource"
+              >
+                📖 查源码
+              </button>
+              <small>逐字节解析 →</small>
             </div>
           </template>
 
-          <ProtocolAnalyzer v-else-if="rightTab === 'protocol'" :sim="sim" :state="state" />
+          <ProtocolAnalyzer
+            v-else-if="rightTab === 'protocol'"
+            :sim="sim"
+            :state="state"
+            @inspect-source="openSourceJump"
+          />
           <FirmwareFlasher
             v-else-if="rightTab === 'flasher'"
             :sim="sim"
             :state="state"
             :target-module="flasherModule"
-            @select-module="(id) => (flasherModule = id)"
+            :active-chapter="activeChapter"
+            :sub-mode="flasherSubMode"
+            :jump-request="sourceJump"
+            @select-module="(id) => { flasherModule = id; sourceJump = null }"
+            @update:sub-mode="(m) => (flasherSubMode = m)"
+            @jump-anchor="openSourceAnchor"
+            @clear-jump="sourceJump = null"
+            @open-experiment="openExperimentFromChallenge"
             @notify="notify"
           />
-          <LabGuidePanel v-else :experiment="activeExperiment" :state="state" />
+          <LabGuidePanel
+            v-else
+            :experiment="activeExperiment"
+            :state="state"
+            @open-source="openSourceAnchor"
+          />
         </div>
       </section>
     </main>

@@ -24,8 +24,8 @@ const hoveredPinout = ref<string | null>(null)
 const leftSlots = computed(() => SLOTS.filter((s) => s.col === 'left'))
 const rightSlots = computed(() => SLOTS.filter((s) => s.col === 'right'))
 
-const largeModules: ModuleId[] = ['lf125k', 'hf1356m', 'uhf900m', 'rf24gReader', 'fingerprint', 'barcode']
-const smallModules: ModuleId[] = ['rf24gTag', 'stepperMotor']
+const readerModules: ModuleId[] = ['lf125k', 'hf1356m', 'uhf900m', 'rf24gReader', 'fingerprint', 'barcode']
+const accessoryModules: ModuleId[] = ['rf24gTag', 'stepperMotor']
 
 function isInstalled(id: ModuleId): string | null {
   for (const [slotId, mod] of Object.entries(props.state.slots)) {
@@ -86,7 +86,7 @@ function toggleJLink(slotId: string) {
 function getPlacedPropsLabel(modId: ModuleId): { id: string; text: string }[] {
   if (modId === 'lf125k' && props.state.lfPresentCardId) {
     const c = props.state.lfCards.find((x) => x.id === props.state.lfPresentCardId)
-    return c ? [{ id: c.id, text: `${c.kind} · ${c.cardNo.slice(-6)}` }] : []
+    return c ? [{ id: c.id, text: `${c.kind} · ${c.em4100Mode ? c.cardNo.slice(-6) : '读写态'}` }] : []
   }
   if (modId === 'hf1356m' && props.state.hfPresentIds.length) {
     return props.state.hfPresentIds.map((id) => {
@@ -332,7 +332,11 @@ function slotAcceptsSelected(size: 'small' | 'large'): boolean {
                             isModuleLit(state.slots[slot.id]!) &&
                             (state.modules[state.slots[slot.id]!].antennaOn ||
                               (state.slots[slot.id] === 'uhf900m' && state.uhfPollingMode !== 'off')),
-                          'light-active': isModuleLit('barcode') && state.slots[slot.id] === 'barcode' && state.barcodeFillLight,
+                          'light-active':
+                            isModuleLit('barcode') &&
+                            state.slots[slot.id] === 'barcode' &&
+                            (state.barcodeLightMode === 'always_on' ||
+                              (state.barcodeLightMode === 'on_read' && isTxActive('barcode'))),
                           'fp-active': isModuleLit('fingerprint') && state.slots[slot.id] === 'fingerprint' && Boolean(state.fingerPresentId),
                         }"
                         :style="{
@@ -461,7 +465,7 @@ function slotAcceptsSelected(size: 'small' | 'large'): boolean {
           <div class="group-title">自动识别阅读器模块（6 块 · 装入小槽 SL01T – SL06T）</div>
           <div class="module-cards">
             <button
-              v-for="id in largeModules"
+              v-for="id in readerModules"
               :key="id"
               type="button"
               class="module-item"
@@ -483,7 +487,7 @@ function slotAcceptsSelected(size: 'small' | 'large'): boolean {
           <div class="group-title">配套有源标签 & 执行器（2 块 · 装入小槽 SL01T – SL06T）</div>
           <div class="module-cards small-cards">
             <div
-              v-for="id in smallModules"
+              v-for="id in accessoryModules"
               :key="id"
               class="module-item-wrap"
             >
@@ -538,7 +542,7 @@ function slotAcceptsSelected(size: 'small' | 'large'): boolean {
               <span class="prop-badge lf">{{ card.kind }}</span>
               <span class="prop-info">
                 <strong>{{ card.label }}</strong>
-                <small>卡号 {{ card.cardNo }} · {{ card.readOnly ? '只读' : card.encrypted ? '🔒已加密' : '🔓明文' }}</small>
+                <small>{{ card.em4100Mode ? `卡号 ${card.cardNo}` : '标准 T5557 读写态' }} · {{ card.readOnly ? '只读' : card.encrypted ? '🔒已加密' : '🔓明文' }}</small>
               </span>
             </button>
           </div>
@@ -594,7 +598,7 @@ function slotAcceptsSelected(size: 'small' | 'large'): boolean {
               <span class="prop-badge uhf">GEN2</span>
               <span class="prop-info">
                 <strong>{{ tag.label }}</strong>
-                <small>EPC ..{{ bytesToHex(tag.epc.slice(-4)) }} · {{ tag.locks.user || tag.locks.epc ? '🔒含锁定区' : '🔓可写' }}</small>
+                <small>EPC ..{{ bytesToHex(tag.epc.slice(-4)) }} · {{ tag.locks.user || tag.locks.epc || tag.locks.access || tag.locks.kill || tag.locks.tid ? '🔒含锁定区' : '🔓可写' }}</small>
               </span>
             </button>
           </div>
@@ -605,7 +609,7 @@ function slotAcceptsSelected(size: 'small' | 'large'): boolean {
           <div class="group-title">2.4G 微波有源标签状态</div>
           <div class="prop-note">
             2.4G 有源标签是带主控与电池的实体模块板：请在【硬件模块箱】中将其吸附至左侧小槽 <code>SL01T–SL06T</code>，或直接开启其
-            <code>BAT 纽扣电池独立供电</code>（当前无线 ID：<code>{{ bytesToHex(state.rf24gTagId) }}</code>，信道 <code>{{ state.rf24gTagChannel }}</code>）。
+            <code>BAT 纽扣电池独立供电</code>（当前无线 ID：<code>{{ bytesToHex(state.rf24gTagId) }}</code>，信道 <code>{{ state.rf24gTagChannel }}</code>，速率档 <code>{{ state.rf24gTagRate }}</code>）。
           </div>
         </div>
 

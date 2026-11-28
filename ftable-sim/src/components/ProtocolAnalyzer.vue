@@ -1,11 +1,17 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import type { ModuleId } from '../core/catalog'
 import { calcCrc8, hexToBytes, toHexByte } from '../core/protocol'
 import type { BenchSnapshot, FTableSimulator, ProtocolLogEntry } from '../core/simulator'
+import { resolveSourceForFrame, type SourceJumpRequest } from '../core/sourceCatalog'
 
 const props = defineProps<{
   sim: FTableSimulator
   state: BenchSnapshot
+}>()
+
+const emit = defineEmits<{
+  (e: 'inspect-source', req: SourceJumpRequest): void
 }>()
 
 const filterDir = ref<'ALL' | 'TX' | 'RX' | 'UPLOAD' | 'ERR'>('ALL')
@@ -24,6 +30,16 @@ const inspectedEntry = computed<ProtocolLogEntry | null>(() => {
     if (found) return found
   }
   return props.state.protocolLogs.find((l) => l.segments) ?? null
+})
+
+const inspectedSourceJump = computed<SourceJumpRequest | null>(() => {
+  const frame = inspectedEntry.value?.frame
+  if (!frame) return null
+  const liveAddrs: Partial<Record<ModuleId, readonly number[]>> = {}
+  for (const [id, rt] of Object.entries(props.state.modules)) {
+    liveAddrs[id as ModuleId] = rt.firmwareConfig.rs485Addr
+  }
+  return resolveSourceForFrame(frame, liveAddrs)
 })
 
 function fixCustomCrc() {
@@ -61,7 +77,17 @@ function clearLogs() {
     <div class="inspector-box">
       <div class="section-head">
         <h3>泛太协议逐字节拆解（FE ··· CRC8 ··· FF）</h3>
-        <span v-if="inspectedEntry" class="pill-tag">{{ inspectedEntry.direction }} · {{ inspectedEntry.cmdName }}</span>
+        <div class="inspector-head-actions">
+          <span v-if="inspectedEntry" class="pill-tag">{{ inspectedEntry.direction }} · {{ inspectedEntry.cmdName }}</span>
+          <button
+            v-if="inspectedSourceJump"
+            type="button"
+            class="btn-primary mini-jump-btn"
+            @click="emit('inspect-source', inspectedSourceJump!)"
+          >
+            🔍 查看实板源码 ({{ inspectedSourceJump.funcName }}())
+          </button>
+        </div>
       </div>
       <div v-if="inspectedEntry && inspectedEntry.segments" class="segments-grid">
         <div

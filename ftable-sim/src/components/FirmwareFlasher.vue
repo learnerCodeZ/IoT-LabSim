@@ -1,17 +1,30 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { MODULES, type ModuleId } from '../core/catalog'
+import { MODULES, type ChapterId, type ModuleId } from '../core/catalog'
 import { bytesToHex } from '../core/protocol'
 import type { BenchSnapshot, FTableSimulator } from '../core/simulator'
+import type { SourceAnchor, SourceJumpRequest } from '../core/sourceCatalog'
+import { SOURCE_CHALLENGES } from '../core/sourceChallenges'
+import SourceExplorer from './SourceExplorer.vue'
+import SourceChallenge from './SourceChallenge.vue'
+
+export type StudioSubMode = 'quick' | 'real' | 'challenge'
 
 const props = defineProps<{
   sim: FTableSimulator
   state: BenchSnapshot
   targetModule: ModuleId
+  activeChapter: ChapterId
+  subMode: StudioSubMode
+  jumpRequest: SourceJumpRequest | null
 }>()
 
 const emit = defineEmits<{
   (e: 'select-module', id: ModuleId): void
+  (e: 'update:sub-mode', mode: StudioSubMode): void
+  (e: 'jump-anchor', anchor: SourceAnchor): void
+  (e: 'clear-jump'): void
+  (e: 'open-experiment', expId: string): void
   (e: 'notify', level: 'ok' | 'warn' | 'error' | 'info', msg: string): void
 }>()
 
@@ -21,6 +34,10 @@ const buildLogs = ref<string[]>([])
 const buildOk = ref<boolean | null>(null)
 const flashProgress = ref(0)
 const isFlashing = ref(false)
+
+const solvedChallengeCount = computed(
+  () => SOURCE_CHALLENGES.filter((c) => Boolean(props.state.completedChallenges[c.id])).length,
+)
 
 watch(
   () => props.targetModule,
@@ -161,54 +178,102 @@ function applyPreset(kind: 'baud115200' | 'addr09' | 'autoAnt' | 'pin654321' | '
       </div>
     </div>
 
-    <!-- 快捷教学改码预设 -->
-    <div class="preset-bar">
-      <span class="preset-label">改码体验：</span>
-      <button v-if="targetModule !== 'rf24gTag'" type="button" class="preset-chip" @click="applyPreset('baud115200')">改波特率 → 115200</button>
-      <button v-if="targetModule !== 'rf24gTag'" type="button" class="preset-chip" @click="applyPreset('addr09')">改 RS485 地址 → 0x09</button>
-      <button v-if="targetModule === 'lf125k' || targetModule === 'hf1356m'" type="button" class="preset-chip" @click="applyPreset('autoAnt')">上电自动开天线</button>
-      <button v-if="targetModule === 'barcode'" type="button" class="preset-chip" @click="applyPreset('pin654321')">改支付密码 → 654321</button>
-      <button v-if="targetModule === 'stepperMotor'" type="button" class="preset-chip" @click="applyPreset('angle135')">改开锁转角 → 135°</button>
-      <button type="button" class="preset-chip ghost" @click="restoreFactoryCode">恢复出厂代码</button>
+    <!-- 三合一源码学习子视图切换 -->
+    <div class="studio-subtabs" role="tablist" aria-label="源码学习视图">
+      <button
+        type="button"
+        :class="{ active: subMode === 'quick' }"
+        @click="emit('update:sub-mode', 'quick')"
+      >
+        ⚡ 快速调参烧录
+      </button>
+      <button
+        type="button"
+        :class="{ active: subMode === 'real' }"
+        @click="emit('update:sub-mode', 'real')"
+      >
+        📖 真实工程源码 (Keil / C#)
+      </button>
+      <button
+        type="button"
+        :class="{ active: subMode === 'challenge' }"
+        @click="emit('update:sub-mode', 'challenge')"
+      >
+        🧩 源码填空闯关 <em class="sub-badge">{{ solvedChallengeCount }}/{{ SOURCE_CHALLENGES.length }}</em>
+      </button>
     </div>
 
-    <!-- C 语言源码编辑器 -->
-    <div class="code-editor-shell">
-      <div class="editor-titlebar">
-        <span>Keil uVision5 — {{ MODULES[targetModule].firmwareHexName.replace('.hex', '') }} / main.c</span>
-        <small>MCU: {{ MODULES[targetModule].mcu }} · 当前生效地址: {{ bytesToHex(runtime.firmwareConfig.rs485Addr) }} · {{ runtime.firmwareConfig.baudRate }} bps</small>
+    <!-- 视图 ①：快速调参烧录 -->
+    <template v-if="subMode === 'quick'">
+      <!-- 快捷教学改码预设 -->
+      <div class="preset-bar">
+        <span class="preset-label">改码体验：</span>
+        <button v-if="targetModule !== 'rf24gTag'" type="button" class="preset-chip" @click="applyPreset('baud115200')">改波特率 → 115200</button>
+        <button v-if="targetModule !== 'rf24gTag'" type="button" class="preset-chip" @click="applyPreset('addr09')">改 RS485 地址 → 0x09</button>
+        <button v-if="targetModule === 'lf125k' || targetModule === 'hf1356m'" type="button" class="preset-chip" @click="applyPreset('autoAnt')">上电自动开天线</button>
+        <button v-if="targetModule === 'barcode'" type="button" class="preset-chip" @click="applyPreset('pin654321')">改支付密码 → 654321</button>
+        <button v-if="targetModule === 'stepperMotor'" type="button" class="preset-chip" @click="applyPreset('angle135')">改开锁转角 → 135°</button>
+        <button type="button" class="preset-chip ghost" @click="restoreFactoryCode">恢复出厂代码</button>
       </div>
-      <textarea
-        v-model="editorCode"
-        class="code-textarea"
-        spellcheck="false"
-        rows="14"
-      ></textarea>
-    </div>
 
-    <!-- 编译 / 烧录 / 擦除操作栏 -->
-    <div class="flash-actions">
-      <button type="button" class="btn-outline" :disabled="isFlashing" @click="handleCompile">
-        🔨 编译 (Build F7)
-      </button>
-      <button type="button" class="btn-primary" :disabled="isFlashing" @click="handleFlash">
-        ⚡ {{ isFlashing ? `正在烧录 ${flashProgress}%...` : '编译并 J-Link 烧录 (Download F8)' }}
-      </button>
-      <button type="button" class="btn-danger-outline" :disabled="isFlashing" @click="handleErase">
-        擦除芯片 Flash
-      </button>
-    </div>
+      <!-- C 语言源码编辑器 -->
+      <div class="code-editor-shell">
+        <div class="editor-titlebar">
+          <span>Keil uVision5 — {{ MODULES[targetModule].firmwareHexName.replace('.hex', '') }} / main.c（教学调参视图）</span>
+          <small>MCU: {{ MODULES[targetModule].mcu }} · 当前生效地址: {{ bytesToHex(runtime.firmwareConfig.rs485Addr) }} · {{ runtime.firmwareConfig.baudRate }} bps</small>
+        </div>
+        <textarea
+          v-model="editorCode"
+          class="code-textarea"
+          spellcheck="false"
+          rows="14"
+        ></textarea>
+      </div>
 
-    <!-- 烧录进度条 -->
-    <div v-if="isFlashing || flashProgress === 100" class="progress-track">
-      <div class="progress-fill" :style="{ width: flashProgress + '%' }"></div>
-    </div>
+      <!-- 编译 / 烧录 / 擦除操作栏 -->
+      <div class="flash-actions">
+        <button type="button" class="btn-outline" :disabled="isFlashing" @click="handleCompile">
+          🔨 编译 (Build F7)
+        </button>
+        <button type="button" class="btn-primary" :disabled="isFlashing" @click="handleFlash">
+          ⚡ {{ isFlashing ? `正在烧录 ${flashProgress}%...` : '编译并 J-Link 烧录 (Download F8)' }}
+        </button>
+        <button type="button" class="btn-danger-outline" :disabled="isFlashing" @click="handleErase">
+          擦除芯片 Flash
+        </button>
+      </div>
 
-    <!-- Keil Build Output 控制台 -->
-    <div class="build-console" :class="{ ok: buildOk === true, err: buildOk === false }">
-      <div class="console-head">Build Output / J-Link Commander</div>
-      <pre v-if="buildLogs.length">{{ buildLogs.join('\n') }}</pre>
-      <pre v-else class="console-placeholder">修改上方 #define 宏参数后，连接 J-Link 20P 排线并点击【编译并 J-Link 烧录】，即可体验固件改写对真实串口波特率、RS485 寻址及硬件行为的即时影响。</pre>
-    </div>
+      <!-- 烧录进度条 -->
+      <div v-if="isFlashing || flashProgress === 100" class="progress-track">
+        <div class="progress-fill" :style="{ width: flashProgress + '%' }"></div>
+      </div>
+
+      <!-- Keil Build Output 控制台 -->
+      <div class="build-console" :class="{ ok: buildOk === true, err: buildOk === false }">
+        <div class="console-head">Build Output / J-Link Commander</div>
+        <pre v-if="buildLogs.length">{{ buildLogs.join('\n') }}</pre>
+        <pre v-else class="console-placeholder">修改上方 #define 宏参数后，连接 J-Link 20P 排线并点击【编译并 J-Link 烧录】，即可体验固件改写对真实串口波特率、RS485 寻址及硬件行为的即时影响；如需读懂实板完整 C / C# 源码，请切换上方【📖 真实工程源码】。</pre>
+      </div>
+    </template>
+
+    <!-- 视图 ②：真实工程源码精读 -->
+    <SourceExplorer
+      v-else-if="subMode === 'real'"
+      :module-id="targetModule"
+      :jump-request="jumpRequest"
+      @jump-anchor="(a) => emit('jump-anchor', a)"
+      @clear-jump="emit('clear-jump')"
+      @notify="(lvl, msg) => emit('notify', lvl, msg)"
+    />
+
+    <!-- 视图 ③：源码填空 / 排错闯关 -->
+    <SourceChallenge
+      v-else
+      :state="state"
+      :active-chapter="activeChapter"
+      @open-real-source="(a) => emit('jump-anchor', a)"
+      @open-experiment="(expId) => emit('open-experiment', expId)"
+      @notify="(lvl, msg) => emit('notify', lvl, msg)"
+    />
   </div>
 </template>

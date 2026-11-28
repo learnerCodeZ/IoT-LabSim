@@ -227,11 +227,11 @@ function closeGate() {
     <div v-else-if="expId === 'lf-4' || expId === 'lf-5'" class="panel-card">
       <h4>{{ expId === 'lf-4' ? '实验 1.4 · T5557 地址空间常规读写' : '实验 1.5 · T5557 地址空间加密读写' }}</h4>
       <div class="form-grid-3">
-        <label>起始块 (1~6)
-          <input v-model.number="startBlock" type="number" min="1" max="6" />
+        <label>起始块 ({{ expId === 'lf-4' ? '1~7' : '1~6' }})
+          <input v-model.number="startBlock" type="number" min="1" :max="expId === 'lf-4' ? 7 : 6" />
         </label>
-        <label>连续块数 (1~6)
-          <input v-model.number="blockCount" type="number" min="1" :max="7 - startBlock" />
+        <label>连续块数 ({{ expId === 'lf-4' ? '1~7' : '1~6' }})
+          <input v-model.number="blockCount" type="number" min="1" :max="(expId === 'lf-4' ? 8 : 7) - startBlock" />
         </label>
         <label v-if="expId === 'lf-5'">4 字节密码 (HEX)
           <input v-model="pwdHex" type="text" class="mono-input" />
@@ -260,8 +260,8 @@ function closeGate() {
     <div v-else-if="expId === 'lf-6'" class="panel-card">
       <h4>实验 1.6 · T5557 模拟 EM4100 新卡制作</h4>
       <div class="form-grid-2">
-        <label>厂商代码（2 位十进制 0~99）
-          <input v-model.number="vendorCode" type="number" min="0" max="99" />
+        <label>厂商代码（0~255，1 字节）
+          <input v-model.number="vendorCode" type="number" min="0" max="255" />
         </label>
         <label>目标新卡号（十进制）
           <input v-model.number="newCardDec" type="number" min="1" max="4294967295" />
@@ -327,7 +327,7 @@ function closeGate() {
     <div v-if="activeCard && !activeCard.readOnly" class="mem-card">
       <div class="mem-head">
         <span>{{ activeCard.label }} · Page 0 实时 EEPROM（8 块 × 4 字节）</span>
-        <span class="pill-tag">{{ activeCard.encrypted ? '🔒 密码保护' : '🔓 非加密' }}</span>
+        <span class="pill-tag">{{ activeCard.em4100Mode ? '🪪 EM4100 模拟态' : activeCard.encrypted ? '🔒 密码保护' : '🔓 非加密读写态' }}</span>
       </div>
       <div class="mem-grid">
         <div v-for="(blk, idx) in activeCard.blocks" :key="idx" class="mem-cell" :class="{ special: idx === 0 || idx === 7 }">

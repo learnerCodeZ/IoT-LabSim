@@ -13,6 +13,8 @@ export interface FirmwareConfig {
   beepOnSuccess: boolean
   antennaAutoOn: boolean
   extras: Record<string, number>
+  /** 保留原始宏字面量（如带前导零的 6 位数字支付密码 012345） */
+  rawExtras?: Record<string, string>
 }
 
 export interface CompileResult {
@@ -45,7 +47,7 @@ export function compileFirmwareSource(moduleId: ModuleId, sourceCode: string): C
   // 1. 基础 C 语法检查（花括号配对、main 入口）
   let braceDepth = 0
   const lines = sourceCode.split(/\r?\n/)
-  const defines: Record<string, { value: number; line: number }> = {}
+  const defines: Record<string, { value: number; raw: string; line: number }> = {}
 
   for (let i = 0; i < lines.length; i++) {
     const lineNo = i + 1
@@ -71,7 +73,7 @@ export function compileFirmwareSource(moduleId: ModuleId, sourceCode: string): C
       if (parsed === null) {
         errors.push(`main.c(${lineNo}): error: #29: 宏 ${name} 需要整数或十六进制常量，实际为 "${expr}"`)
       } else {
-        defines[name] = { value: parsed, line: lineNo }
+        defines[name] = { value: parsed, raw: expr.trim().replace(/[uUlL]+$/, ''), line: lineNo }
       }
     }
   }
@@ -112,15 +114,26 @@ export function compileFirmwareSource(moduleId: ModuleId, sourceCode: string): C
 
   // 3. 校验各模块专用参数范围
   const extras: Record<string, number> = {}
+  const rawExtras: Record<string, string> = {}
   for (const [k, info] of Object.entries(defines)) {
     extras[k] = info.value
+    rawExtras[k] = info.raw
   }
 
+  if (defines.DEFAULT_HF_PROTOCOL && ![1, 2].includes(defines.DEFAULT_HF_PROTOCOL.value)) {
+    errors.push(`main.c(${defines.DEFAULT_HF_PROTOCOL.line}): error: DEFAULT_HF_PROTOCOL 须为 1 (ISO15693) 或 2 (ISO14443A)`)
+  }
   if (defines.UHF_DEFAULT_POWER_DBM && (defines.UHF_DEFAULT_POWER_DBM.value < 5 || defines.UHF_DEFAULT_POWER_DBM.value > 26)) {
     errors.push(`main.c(${defines.UHF_DEFAULT_POWER_DBM.line}): error: UHF 发射功率须在 5 ~ 26 dBm 之间`)
   }
-  if (defines.RF24G_DEFAULT_CHANNEL && (defines.RF24G_DEFAULT_CHANNEL.value < 0 || defines.RF24G_DEFAULT_CHANNEL.value > 125)) {
-    errors.push(`main.c(${defines.RF24G_DEFAULT_CHANNEL.line}): error: 2.4G 无线信道须在 0 ~ 125 之间`)
+  if (defines.RF24G_DEFAULT_CHANNEL && (defines.RF24G_DEFAULT_CHANNEL.value < 0 || defines.RF24G_DEFAULT_CHANNEL.value > 60)) {
+    errors.push(`main.c(${defines.RF24G_DEFAULT_CHANNEL.line}): error: 2.4G 无线信道须在 0 ~ 60 之间（nRF24LE1 实板固件上限 60）`)
+  }
+  if (defines.RF24G_AIR_RATE && (defines.RF24G_AIR_RATE.value < 1 || defines.RF24G_AIR_RATE.value > 3)) {
+    errors.push(`main.c(${defines.RF24G_AIR_RATE.line}): error: 2.4G 空中速率须为 1(250K) / 2(1M) / 3(2M)`)
+  }
+  if (defines.RF24G_TX_POWER && (defines.RF24G_TX_POWER.value < 1 || defines.RF24G_TX_POWER.value > 4)) {
+    errors.push(`main.c(${defines.RF24G_TX_POWER.line}): error: 2.4G 发射功率档须为 1(0dBm) / 2(-6dBm) / 3(-12dBm) / 4(-18dBm)`)
   }
   if (defines.FINGER_SCORE_MIN && (defines.FINGER_SCORE_MIN.value < 10 || defines.FINGER_SCORE_MIN.value > 200)) {
     errors.push(`main.c(${defines.FINGER_SCORE_MIN.line}): error: 指纹比对得分阈值须在 10 ~ 200 之间`)
@@ -128,8 +141,11 @@ export function compileFirmwareSource(moduleId: ModuleId, sourceCode: string): C
   if (defines.LOCK_OPEN_ANGLE_DEG && (defines.LOCK_OPEN_ANGLE_DEG.value < 15 || defines.LOCK_OPEN_ANGLE_DEG.value > 360)) {
     errors.push(`main.c(${defines.LOCK_OPEN_ANGLE_DEG.line}): error: 步进电机旋转角度须在 15 ~ 360 度之间`)
   }
-  if (defines.BARCODE_PAY_PIN && String(defines.BARCODE_PAY_PIN.value).length !== 6) {
-    errors.push(`main.c(${defines.BARCODE_PAY_PIN.line}): error: 扫码支付密码 BARCODE_PAY_PIN 必须为 6 位数字`)
+  if (defines.BARCODE_PAY_PIN && !/^\d{6}$/.test(defines.BARCODE_PAY_PIN.raw)) {
+    errors.push(`main.c(${defines.BARCODE_PAY_PIN.line}): error: 扫码支付密码 BARCODE_PAY_PIN 必须为 6 位数字（允许前导零）`)
+  }
+  if (defines.FILL_LIGHT_DEFAULT && ![1, 2, 3].includes(defines.FILL_LIGHT_DEFAULT.value)) {
+    errors.push(`main.c(${defines.FILL_LIGHT_DEFAULT.line}): error: FILL_LIGHT_DEFAULT 须为 1(常亮) / 2(无照明) / 3(识读时亮)`)
   }
 
   if (errors.length > 0) {
@@ -153,6 +169,7 @@ export function compileFirmwareSource(moduleId: ModuleId, sourceCode: string): C
       beepOnSuccess: (defines.BEEP_ON_SUCCESS?.value ?? 1) !== 0,
       antennaAutoOn: (defines.ANTENNA_AUTO_ON?.value ?? 0) !== 0,
       extras,
+      rawExtras,
     },
     logs,
     errors: [],

@@ -10,7 +10,8 @@ export const FRAME_TAIL = 0xff
 export const COMM_TYPE_RS232 = 0x1e
 export const COMM_TYPE_RS485 = 0x1f
 
-/** 指令类型 (Byte 2): 0x0A 下行直接 / 0x82 上行直接 / 0x0B 下行转发(2.4G) / 0x83 上行转发(2.4G) */
+/** 指令类型 (Byte 2): 0x08 下行广播 / 0x0A 下行直接 / 0x82 上行直接 / 0x0B 下行转发(2.4G) / 0x83 上行转发(2.4G) */
+export const CMD_TYPE_DOWN_BROADCAST = 0x08
 export const CMD_TYPE_DOWN_DIRECT = 0x0a
 export const CMD_TYPE_UP_DIRECT = 0x82
 export const CMD_TYPE_DOWN_FORWARD = 0x0b
@@ -433,15 +434,17 @@ export function annotateFrame(frame: ProtocolFrame): FrameSegment[] {
         : `通信类型 0x${toHexByte(frame.commType)}`
 
   const cmdTypeLabel =
-    frame.cmdType === CMD_TYPE_DOWN_DIRECT
-      ? '下行·直接控制 (0x0A)'
-      : frame.cmdType === CMD_TYPE_UP_DIRECT
-        ? '上行·直接响应 (0x82)'
-        : frame.cmdType === CMD_TYPE_DOWN_FORWARD
-          ? '下行·串口转发/无线 (0x0B)'
-          : frame.cmdType === CMD_TYPE_UP_FORWARD
-            ? '上行·串口转发/无线 (0x83)'
-            : `指令类型 0x${toHexByte(frame.cmdType)}`
+    frame.cmdType === CMD_TYPE_DOWN_BROADCAST
+      ? '下行·广播指令 (0x08)'
+      : frame.cmdType === CMD_TYPE_DOWN_DIRECT
+        ? '下行·直接控制 (0x0A)'
+        : frame.cmdType === CMD_TYPE_UP_DIRECT
+          ? '上行·直接响应 (0x82)'
+          : frame.cmdType === CMD_TYPE_DOWN_FORWARD
+            ? '下行·串口转发/无线 (0x0B)'
+            : frame.cmdType === CMD_TYPE_UP_FORWARD
+              ? '上行·串口转发/无线 (0x83)'
+              : `指令类型 0x${toHexByte(frame.cmdType)}`
 
   return [
     { label: '帧头', bytesHex: 'FE', meaning: '协议起始标志 0xFE', tone: 'head' },

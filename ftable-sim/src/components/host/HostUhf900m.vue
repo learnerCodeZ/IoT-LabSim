@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { bytesToHex, hexToBytes } from '../../core/protocol'
-import type { BenchSnapshot, FTableSimulator } from '../../core/simulator'
+import type { BenchSnapshot, FTableSimulator, UhfRegionCode } from '../../core/simulator'
 
 const props = defineProps<{
   sim: FTableSimulator
@@ -12,12 +12,26 @@ const props = defineProps<{
 const lastStatus = ref('等待操作')
 const lastOk = ref<boolean | null>(null)
 const readerInfo = ref('')
-const regionChoice = ref<'CN' | 'US' | 'EU'>(props.state.uhfRegion)
+const regionChoice = ref<UhfRegionCode>(props.state.uhfRegion)
 const powerChoice = ref<number>(props.state.uhfPowerDbm)
 
-// 锁定与读写
+watch(
+  () => props.state.uhfRegion,
+  (val) => {
+    regionChoice.value = val
+  },
+)
+watch(
+  () => props.state.uhfPowerDbm,
+  (val) => {
+    powerChoice.value = val
+  },
+)
+
+// 锁定与读写（实板锁区码 1~5，UII 为 14 字节 = 2B PC 30 00 + 12B EPC）
 const selectedEpc = ref('')
-const lockBank = ref<number>(3) // 1=EPC, 3=USER, 0=Access
+const selectedUii = ref('')
+const lockBank = ref<number>(5) // 1=Kill, 2=Access, 3=EPC(UII), 4=TID, 5=USER
 const accessPwdHex = ref('00 00 00 00')
 const rwSpecifyUid = ref(true)
 const rwBank = ref<number>(3) // 0=Reserved, 1=EPC, 2=TID, 3=USER
@@ -51,13 +65,13 @@ function cmdGetInfo() {
   }
 }
 function cmdSetFreq() {
-  const code = regionChoice.value === 'CN' ? 0 : regionChoice.value === 'US' ? 1 : 2
-  applyRes(props.sim.sendCommand('uhf900m', 0x0c, 0x3d, [code, 0, 0, 0, 0, 0, 0]))
+  const codeMap: Record<UhfRegionCode, number> = { CN920: 0, CN840: 1, EU: 2, FIX922: 3, CUSTOM: 4 }
+  applyRes(props.sim.sendCommand('uhf900m', 0x0c, 0x3d, [codeMap[regionChoice.value], 0, 0, 0, 0, 0, 0]))
 }
 function cmdGetFreq() {
   const res = props.sim.sendCommand('uhf900m', 0x0c, 0x41, [0x00])
   applyRes(res)
-  if (res.ok && res.data?.region) regionChoice.value = res.data.region as 'CN' | 'US' | 'EU'
+  if (res.ok && res.data?.region) regionChoice.value = res.data.region as UhfRegionCode
 }
 function cmdSetPower() {
   applyRes(props.sim.sendCommand('uhf900m', 0x0c, 0x39, [powerChoice.value]))
@@ -72,23 +86,25 @@ function cmdSingleInv() {
   applyRes(res)
   if (res.ok && typeof res.data?.epcHex === 'string') {
     selectedEpc.value = res.data.epcHex
+    selectedUii.value = typeof res.data.uiiHex === 'string' ? res.data.uiiHex : `30 00 ${res.data.epcHex}`
   }
 }
 function cmdPolling(enable: boolean, multi = false) {
-  applyRes(props.sim.sendCommand('uhf900m', 0x0c, 0x03, [enable ? 0x01 : 0x00, multi ? 0x02 : 0x01, 0x03]))
+  // 实板 protocal.c L756：0x01 启动循环，0x02 停止循环
+  applyRes(props.sim.sendCommand('uhf900m', 0x0c, 0x03, [enable ? 0x01 : 0x02, multi ? 0x02 : 0x01, 0x03]))
 }
 function cmdLock(lock: boolean) {
-  const epc = hexToBytes(selectedEpc.value)
+  const uii = hexToBytes(selectedUii.value)
   const pwd = hexToBytes(accessPwdHex.value)
-  if (!epc || epc.length !== 12) {
-    applyRes({ ok: false, message: '请先点击【单次寻卡】获取 12 字节 EPC' })
+  if (!uii || uii.length !== 14) {
+    applyRes({ ok: false, message: '请先点击【单次寻卡】获取 14 字节 UII (2B PC + 12B EPC)' })
     return
   }
   if (!pwd || pwd.length !== 4) {
     applyRes({ ok: false, message: '访问密码须为 4 字节 HEX（默认 00 00 00 00）' })
     return
   }
-  applyRes(props.sim.sendCommand('uhf900m', 0x0c, lock ? 0x35 : 0x37, [lockBank.value, ...epc, ...pwd]))
+  applyRes(props.sim.sendCommand('uhf900m', 0x0c, lock ? 0x35 : 0x37, [lockBank.value, ...uii, ...pwd]))
 }
 function cmdWriteBank() {
   const data = hexToBytes(rwWriteHex.value)
@@ -103,12 +119,12 @@ function cmdWriteBank() {
   }
   const sliced = data.slice(0, rwWordCount.value * 2)
   if (rwSpecifyUid.value) {
-    const epc = hexToBytes(selectedEpc.value)
-    if (!epc || epc.length !== 12) {
-      applyRes({ ok: false, message: '指定 UID 模式需先【单次寻卡】选中 12 字节 EPC' })
+    const uii = hexToBytes(selectedUii.value)
+    if (!uii || uii.length !== 14) {
+      applyRes({ ok: false, message: '指定 UID 模式需先【单次寻卡】获取 14 字节 UII' })
       return
     }
-    applyRes(props.sim.sendCommand('uhf900m', 0x0c, 0x2d, [rwBank.value, rwWordPtr.value, rwWordCount.value, 0x02, ...sliced, ...epc, ...pwd]))
+    applyRes(props.sim.sendCommand('uhf900m', 0x0c, 0x2d, [rwBank.value, rwWordPtr.value, rwWordCount.value, 0x02, ...sliced, ...uii, ...pwd]))
   } else {
     applyRes(props.sim.sendCommand('uhf900m', 0x0c, 0x89, [rwBank.value, rwWordPtr.value, rwWordCount.value, 0x02, ...sliced, ...pwd]))
   }
@@ -121,12 +137,12 @@ function cmdReadBank() {
   }
   let res
   if (rwSpecifyUid.value) {
-    const epc = hexToBytes(selectedEpc.value)
-    if (!epc || epc.length !== 12) {
-      applyRes({ ok: false, message: '指定 UID 模式需先【单次寻卡】选中 12 字节 EPC' })
+    const uii = hexToBytes(selectedUii.value)
+    if (!uii || uii.length !== 14) {
+      applyRes({ ok: false, message: '指定 UID 模式需先【单次寻卡】获取 14 字节 UII' })
       return
     }
-    res = props.sim.sendCommand('uhf900m', 0x0c, 0x31, [rwBank.value, rwWordPtr.value, rwWordCount.value, 0x02, ...epc, ...pwd])
+    res = props.sim.sendCommand('uhf900m', 0x0c, 0x31, [rwBank.value, rwWordPtr.value, rwWordCount.value, 0x02, ...uii, ...pwd])
   } else {
     res = props.sim.sendCommand('uhf900m', 0x0c, 0x8b, [rwBank.value, rwWordPtr.value, rwWordCount.value, 0x02, ...pwd])
   }
@@ -237,9 +253,11 @@ function etcExit() {
       <div class="form-grid-2">
         <label>工作频段地区标准
           <select v-model="regionChoice">
-            <option value="CN">中国标准 (920 ~ 925 MHz)</option>
-            <option value="US">美国标准 (902 ~ 928 MHz)</option>
-            <option value="EU">欧洲标准 (865 ~ 868 MHz)</option>
+            <option value="CN920">0x00 · 中国标准 (920 ~ 925 MHz)</option>
+            <option value="CN840">0x01 · 中国标准 (840 ~ 845 MHz)</option>
+            <option value="EU">0x02 · 欧洲标准 ETSI (865 ~ 868 MHz)</option>
+            <option value="FIX922">0x03 · 定频模式 (922 MHz)</option>
+            <option value="CUSTOM">0x04 · 自定义频段</option>
           </select>
         </label>
         <label>发射功率：<strong>{{ powerChoice }} dBm</strong>（&lt;8 dBm 将无法读卡）
@@ -282,11 +300,13 @@ function etcExit() {
         <button type="button" class="btn-outline" @click="cmdSingleInv">1. 单次寻卡锁定 EPC</button>
       </div>
       <div class="form-grid-2">
-        <label>目标存储区
+        <label>目标存储区（实板编码 1~5）
           <select v-model.number="lockBank">
-            <option :value="3">USER 用户区</option>
-            <option :value="1">EPC 区</option>
-            <option :value="0">Access 密码区</option>
+            <option :value="1">01 · 灭活密钥区 (Kill)</option>
+            <option :value="2">02 · 存取密钥区 (Access)</option>
+            <option :value="3">03 · UII(EPC) 区</option>
+            <option :value="4">04 · TID 区</option>
+            <option :value="5">05 · USER 用户区</option>
           </select>
         </label>
         <label>4 字节访问密码 (HEX)
@@ -298,7 +318,7 @@ function etcExit() {
         <button type="button" class="btn-primary" @click="cmdLock(false)">🔓 解锁存储区 (0C 37)</button>
       </div>
       <div v-if="presentTags.length" class="result-strip">
-        当前标签锁状态：EPC={{ presentTags[0].locks.epc ? '🔒锁定' : '🔓开放' }} · USER={{ presentTags[0].locks.user ? '🔒锁定' : '🔓开放' }}
+        当前标签锁状态：Access={{ presentTags[0].locks.access ? '🔒' : '🔓' }} · EPC={{ presentTags[0].locks.epc ? '🔒' : '🔓' }} · USER={{ presentTags[0].locks.user ? '🔒' : '🔓' }}
       </div>
     </div>
 

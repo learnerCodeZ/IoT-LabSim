@@ -12,11 +12,11 @@ const props = defineProps<{
 const lastStatus = ref('等待操作')
 const lastOk = ref<boolean | null>(null)
 
-// 14443A
+// 14443A（实板 protocal.c 以扇区号 0~15 + 相对块号 0~3 寻址，Key B 认证）
 const m1Uid = ref('')
 const m1Type = ref('')
-const m1BlockAddr = ref(5) // 扇区1 块1
-const m1KeyMode = ref<1 | 2>(1)
+const m1Sector = ref(1)
+const m1BlockInSector = ref(1) // 扇区1 块1 -> 绝对块 #5
 const m1KeyHex = ref('FF FF FF FF FF FF')
 const m1WriteHex = ref('01 02 03 04 05 06 07 08 09 0A 0B 0C 0D 0E 0F 10')
 const m1ReadHex = ref('')
@@ -58,7 +58,8 @@ function cmdAnt(on: boolean) {
   applyRes(props.sim.sendCommand('hf1356m', 0x0c, 0x19, [on ? 0x01 : 0x00]))
 }
 function cmdSetProto(proto: '14443A' | '15693') {
-  applyRes(props.sim.sendCommand('hf1356m', 0x0c, 0x99, [proto === '15693' ? 0x02 : 0x01]))
+  // 实板 protocal.c：0x01 = ISO15693，0x02 = ISO14443A
+  applyRes(props.sim.sendCommand('hf1356m', 0x0c, 0x99, [proto === '15693' ? 0x01 : 0x02]))
 }
 
 // 14443A
@@ -99,10 +100,10 @@ function cmd14443Auth() {
     applyRes({ ok: false, message: '请先点击【激活】获取 4 字节 UID' })
     return
   }
-  applyRes(props.sim.sendCommand('hf1356m', 0x0c, 0xc3, [m1KeyMode.value, m1BlockAddr.value, ...key, ...uid]))
+  applyRes(props.sim.sendCommand('hf1356m', 0x0c, 0xc3, [m1Sector.value, m1BlockInSector.value, ...key, ...uid]))
 }
 function cmd14443Read() {
-  const res = props.sim.sendCommand('hf1356m', 0x0c, 0xc7, [m1BlockAddr.value, 0x01, 0x10])
+  const res = props.sim.sendCommand('hf1356m', 0x0c, 0xc7, [m1Sector.value, m1BlockInSector.value, 0x10])
   applyRes(res)
   if (res.ok && typeof res.data?.blockHex === 'string') m1ReadHex.value = res.data.blockHex
 }
@@ -112,7 +113,7 @@ function cmd14443Write() {
     applyRes({ ok: false, message: 'M1 块数据必须为 16 字节 HEX' })
     return
   }
-  applyRes(props.sim.sendCommand('hf1356m', 0x0c, 0xc5, [m1BlockAddr.value, 0x01, 0x10, ...data]))
+  applyRes(props.sim.sendCommand('hf1356m', 0x0c, 0xc5, [m1Sector.value, m1BlockInSector.value, 0x10, ...data]))
 }
 
 // 15693
@@ -307,16 +308,13 @@ function cmdParkExit() {
     <div v-else-if="expId === 'hf-3'" class="panel-card">
       <h4>实验 2.3 · Mifare S50 密钥验证与 16 字节块读写</h4>
       <div class="form-grid-3">
-        <label>绝对块号 (0~63)
-          <input v-model.number="m1BlockAddr" type="number" min="0" max="63" />
+        <label>扇区号 (0~15)
+          <input v-model.number="m1Sector" type="number" min="0" max="15" />
         </label>
-        <label>密钥类型
-          <select v-model.number="m1KeyMode">
-            <option :value="1">Key A (0x01)</option>
-            <option :value="2">Key B (0x02)</option>
-          </select>
+        <label>块号 (0~3 · 绝对块 #{{ m1Sector * 4 + m1BlockInSector }})
+          <input v-model.number="m1BlockInSector" type="number" min="0" max="3" />
         </label>
-        <label>6 字节密钥 (HEX)
+        <label>6 字节密钥 Key B (HEX)
           <input v-model="m1KeyHex" type="text" class="mono-input" />
         </label>
       </div>

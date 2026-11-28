@@ -119,6 +119,10 @@ export function hydrateWorkspace(rawJson: string): { bench: BenchSnapshot; ui: P
               sm.firmwareConfig.extras && typeof sm.firmwareConfig.extras === 'object'
                 ? { ...defCfg.extras, ...sm.firmwareConfig.extras }
                 : defCfg.extras,
+            rawExtras:
+              sm.firmwareConfig.rawExtras && typeof sm.firmwareConfig.rawExtras === 'object'
+                ? { ...defCfg.rawExtras, ...sm.firmwareConfig.rawExtras }
+                : defCfg.rawExtras,
           }
         }
       }
@@ -138,6 +142,7 @@ export function hydrateWorkspace(rawJson: string): { bench: BenchSnapshot; ui: P
       'hfParkingBarrier',
       'hfLastFeeYuan',
       'uhfRegion',
+      'uhfFreqBytes',
       'uhfPowerDbm',
       'uhfTags',
       'uhfPresentTagIds',
@@ -160,8 +165,11 @@ export function hydrateWorkspace(rawJson: string): { bench: BenchSnapshot; ui: P
       'rf24gDiscoveredTags',
       'barcodePresentId',
       'barcodeReadMode',
+      'barcodeIntervalCode',
       'barcodeIntervalMs',
+      'barcodeLightMode',
       'barcodeFillLight',
+      'barcodeTypeMode',
       'barcodeEnable1D',
       'barcodeEnable2D',
       'barcodeBalanceFen',
@@ -179,6 +187,7 @@ export function hydrateWorkspace(rawJson: string): { bench: BenchSnapshot; ui: P
       'stepperAngleDeg',
       'stepperLastAction',
       'completedSteps',
+      'completedChallenges',
       'eventLogs',
     ]
 
@@ -188,6 +197,41 @@ export function hydrateWorkspace(rawJson: string): { bench: BenchSnapshot; ui: P
       if (savedRecord[k] !== undefined) {
         mutableFresh[k] = savedRecord[k]
       }
+    }
+
+    // 兼容旧版存档字段平滑迁移
+    for (const card of fresh.lfCards) {
+      if (typeof card.em4100Mode !== 'boolean') {
+        card.em4100Mode = card.readOnly
+      }
+    }
+    const legacyRegion = fresh.uhfRegion as unknown as string
+    if (legacyRegion === 'CN') fresh.uhfRegion = 'CN920'
+    else if (legacyRegion === 'US') fresh.uhfRegion = 'CN840'
+    for (const tag of fresh.uhfTags) {
+      tag.locks = {
+        kill: Boolean(tag.locks?.kill),
+        access: Boolean(tag.locks?.access),
+        epc: Boolean(tag.locks?.epc),
+        tid: Boolean(tag.locks?.tid),
+        user: Boolean(tag.locks?.user),
+      }
+    }
+    if (fresh.rf24gReaderChannel > 60) fresh.rf24gReaderChannel = 55
+    if (fresh.rf24gTagChannel > 60) fresh.rf24gTagChannel = 55
+    if (fresh.rf24gReaderRate < 1 || fresh.rf24gReaderRate > 3) fresh.rf24gReaderRate = 1
+    if (fresh.rf24gTagRate < 1 || fresh.rf24gTagRate > 3) fresh.rf24gTagRate = 1
+    if (fresh.rf24gReaderPower < 1 || fresh.rf24gReaderPower > 4) fresh.rf24gReaderPower = 1
+    if (fresh.rf24gTagPower < 1 || fresh.rf24gTagPower > 4) fresh.rf24gTagPower = 1
+    if (fresh.barcodeReadMode === ('trigger' as unknown) || fresh.barcodeReadMode === ('command' as unknown)) {
+      fresh.barcodeReadMode = 'sense'
+    }
+    if (![1, 2, 3, 4].includes(fresh.barcodeIntervalCode)) fresh.barcodeIntervalCode = 2
+    if (!['always_on', 'off', 'on_read'].includes(fresh.barcodeLightMode)) {
+      fresh.barcodeLightMode = fresh.barcodeFillLight ? 'always_on' : 'off'
+    }
+    if (!['all', 'default', 'no_1d', 'allow_1d'].includes(fresh.barcodeTypeMode)) {
+      fresh.barcodeTypeMode = fresh.barcodeEnable1D ? 'all' : 'no_1d'
     }
 
     // 恢复协议流水（重建 frame 与字节拆解视图）
