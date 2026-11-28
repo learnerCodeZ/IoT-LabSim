@@ -14,19 +14,19 @@ import {
   parseFrame,
   uint16ToBytes,
   uint32ToBytes,
-} from '../src/core/protocol.ts'
-import { compileFirmwareSource } from '../src/core/firmware.ts'
-import { createDefaultUiState, hydrateWorkspace, serializeWorkspace } from '../src/core/persistence.ts'
-import { FTableSimulator } from '../src/core/simulator.ts'
-import { EXPERIMENTS, MODULES, type ModuleId } from '../src/core/catalog.ts'
-import { highlightSourceLines } from '../src/core/cHighlighter.ts'
+} from '../src/ftable-rfid/core/protocol.ts'
+import { compileFirmwareSource } from '../src/ftable-rfid/core/firmware.ts'
+import { createDefaultUiState, hydrateWorkspace, serializeWorkspace } from '../src/ftable-rfid/core/persistence.ts'
+import { FTableSimulator } from '../src/ftable-rfid/core/simulator.ts'
+import { EXPERIMENTS, MODULES, type ModuleId } from '../src/ftable-rfid/core/catalog.ts'
+import { highlightSourceLines } from '../src/ftable-rfid/core/cHighlighter.ts'
 import {
   EXPERIMENT_SOURCE_LINKS,
   getAllCommandMappings,
   resolveSourceForFrame,
   type ModuleSourceBundle,
-} from '../src/core/sourceCatalog.ts'
-import { SOURCE_CHALLENGES, evaluateSourceChallenge } from '../src/core/sourceChallenges.ts'
+} from '../src/ftable-rfid/core/sourceCatalog.ts'
+import { SOURCE_CHALLENGES, evaluateSourceChallenge } from '../src/ftable-rfid/core/sourceChallenges.ts'
 
 test('Fantai CRC8 matches official lab manual frames byte-for-byte', () => {
   const manualFrames = [

@@ -2,6 +2,9 @@
  * SeaIOT-FTable-02 自动识别系列：硬件槽位、模块目录、可编辑固件模板与 31 个官方实验定义
  */
 
+const PUBLIC_BASE = ((import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? './').replace(/\/?$/, '/')
+const ftableAsset = (file: string) => `${PUBLIC_BASE}ftable-assets/${file}`
+
 export type SlotSize = 'small' | 'large'
 
 export type ModuleId =
@@ -74,7 +77,7 @@ export const MODULES: Record<ModuleId, ModuleSpec> = {
     shortName: '125K 低频',
     modelCode: 'RFID-125K-V1.1',
     slotSize: 'small',
-    image: '/assets/mod-125k.png',
+    image: ftableAsset('mod-125k.png'),
     defaultAddr: [0x00, 0x00, 0x03, 0x01],
     defaultBaud: 57600,
     mcu: 'STM32F103CBT6',
@@ -120,7 +123,7 @@ int main(void) {
     shortName: '13.56M 高频',
     modelCode: 'RFID-13.56M-V1.1',
     slotSize: 'small',
-    image: '/assets/mod-1356m.png',
+    image: ftableAsset('mod-1356m.png'),
     defaultAddr: [0x00, 0x00, 0x03, 0x02],
     defaultBaud: 57600,
     mcu: 'STM32F103CBT6',
@@ -167,7 +170,7 @@ int main(void) {
     shortName: '900M 超高频',
     modelCode: 'RFID-900M-V1.1',
     slotSize: 'small',
-    image: '/assets/mod-900m.png',
+    image: ftableAsset('mod-900m.png'),
     defaultAddr: [0x00, 0x00, 0x03, 0x03],
     defaultBaud: 57600,
     mcu: 'STM32F103CBT6',
@@ -211,7 +214,7 @@ int main(void) {
     shortName: '2.4G 阅读器',
     modelCode: 'RFID-2.4G/RED-V1.1',
     slotSize: 'small',
-    image: '/assets/mod-24g-reader.png',
+    image: ftableAsset('mod-24g-reader.png'),
     defaultAddr: [0x00, 0x00, 0x03, 0x04],
     defaultBaud: 57600,
     mcu: 'STM32F103CBT6 + nRF24LE1',
@@ -256,7 +259,7 @@ int main(void) {
     shortName: '2.4G 标签',
     modelCode: 'RFID-2.4G/TAG-V1.1',
     slotSize: 'small',
-    image: '/assets/mod-24g-tag.png',
+    image: ftableAsset('mod-24g-tag.png'),
     defaultAddr: [0x82, 0x22, 0x23, 0x24],
     defaultBaud: 57600,
     mcu: 'Nordic nRF24LE1',
@@ -298,7 +301,7 @@ void main(void) {
     shortName: '智能指纹',
     modelCode: 'ID-FIP-V1.1',
     slotSize: 'small',
-    image: '/assets/mod-fingerprint.png',
+    image: ftableAsset('mod-fingerprint.png'),
     defaultAddr: [0x00, 0x00, 0x03, 0x05],
     defaultBaud: 57600,
     mcu: 'STM32F103CBT6',
@@ -342,7 +345,7 @@ int main(void) {
     shortName: '智能条码',
     modelCode: 'ID-BAC-V1.1',
     slotSize: 'small',
-    image: '/assets/mod-barcode.png',
+    image: ftableAsset('mod-barcode.png'),
     defaultAddr: [0x00, 0x00, 0x03, 0x06],
     defaultBaud: 57600,
     mcu: 'STM32F103CBT6',

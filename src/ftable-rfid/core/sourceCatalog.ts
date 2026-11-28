@@ -1083,11 +1083,16 @@ export function getAllCommandMappings(): Record<ModuleId, Record<string, Command
 
 const bundleCache = new Map<ModuleId, ModuleSourceBundle>()
 
+function resolvePublicAsset(relativePath: string): string {
+  const base = ((import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? './').replace(/\/?$/, '/')
+  return `${base}${relativePath.replace(/^\/+/, '')}`
+}
+
 /** 按需懒加载模块真实源码 JSON（内存缓存，零首屏 JS 体积增加） */
 export async function loadModuleSourceBundle(moduleId: ModuleId): Promise<ModuleSourceBundle> {
   const cached = bundleCache.get(moduleId)
   if (cached) return cached
-  const res = await fetch(`/real-sources/${moduleId}.json`)
+  const res = await fetch(resolvePublicAsset(`real-sources/${moduleId}.json`))
   if (!res.ok) {
     throw new Error(`加载模块 ${moduleId} 真实源码包失败 (HTTP ${res.status})`)
   }
