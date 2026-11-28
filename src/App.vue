@@ -4,7 +4,7 @@ import TecLab from './TecLab.vue'
 import FTableLab from './FTableLab.vue'
 
 function locationPlatform() {
-  return window.location.hash === '#ftable' ? 'ftable' : 'tec'
+  return window.location.hash === '#tec' ? 'tec' : 'ftable'
 }
 
 const platform = ref(locationPlatform())
@@ -20,7 +20,7 @@ onUnmounted(() => window.removeEventListener('hashchange', updatePlatform))
   <a class="skip-link" href="#workspace" @click.prevent="workspace?.focus()">跳至实验工作区</a>
   <header class="site-header">
     <div class="site-header-inner">
-      <a class="brand" href="#tec" aria-label="IoT-LabSim">
+      <a class="brand" href="#ftable" aria-label="IoT-LabSim">
         <svg viewBox="0 0 32 32" aria-hidden="true">
           <rect width="32" height="32" rx="8" fill="currentColor"/>
           <path d="M9 11h14v10H9zm4-3v3m6-3v3m-6 10v3m6-3v3M6 14h3m-3 4h3m14-4h3m-3 4h3m-12-2h4"
