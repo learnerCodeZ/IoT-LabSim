@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { evaluateAlu, installModule, newCourse, newCpu, readTag, runNetwork, stepCpu } from '../src/simulation.ts'
+import { evaluateAlu, installModule, newCourse, newCpu, runNetwork, stepCpu } from '../src/simulation.ts'
 import type { Cable } from '../src/simulation.ts'
 
 test('ALU evaluates 16-bit results after both cables are connected', () => {
@@ -30,7 +30,8 @@ test('sample CPU advances PC, stores the result, and stops at HALT', () => {
 
 test('ZigBee demo checks power, installation, network formation, and joining', () => {
   const state = newCourse()
-  assert.equal(installModule('zigbee', state, 'reader', 'SL04T'), false)
+  assert.equal(installModule('sensor', state, 'coordinator', 'SL04T'), false)
+  assert.equal(installModule('zigbee', state, 'coordinator', 'SL99T'), false)
   assert.equal(installModule('zigbee', state, 'coordinator', 'SL04T'), true)
   assert.equal(installModule('zigbee', state, 'coordinator', 'SL03T'), true)
   assert.equal(state.slots.SL04T, undefined)
@@ -43,27 +44,4 @@ test('ZigBee demo checks power, installation, network formation, and joining', (
   assert.match(runNetwork(state, 'join'), /已入网/)
   assert.match(runNetwork(state, 'send'), /收到/)
   assert.equal(state.received, '温度 24.5 °C')
-})
-
-test('RFID demo reports missing tags and only reads the synthetic UID', () => {
-  const state = newCourse()
-  assert.equal(installModule('rfid', state, 'tag', 'SL01T'), false)
-  assert.equal(installModule('rfid', state, 'reader', 'SL01T'), true)
-  assert.match(readTag(state, true), /上电/)
-  state.power = true
-  assert.match(readTag(state, true), /识别成功/)
-  assert.equal(state.received, '04 A1 B2 C3')
-  assert.match(readTag(state, false), /未检测到标签/)
-  assert.equal(state.received, '')
-})
-
-test('all seven RFID boards can be installed and remain specific to the RFID course', () => {
-  const modules = ['low', 'reader', 'uhf', 'activeReader', 'activeTag', 'fingerprint', 'barcode'] as const
-  const state = newCourse()
-  for (const [index, module] of modules.entries()) {
-    const slot = `SL0${index + 1}T`
-    assert.equal(installModule('rfid', state, module, slot), true)
-    assert.equal(state.slots[slot], module)
-    assert.equal(installModule('zigbee', newCourse(), module, slot), false)
-  }
 })

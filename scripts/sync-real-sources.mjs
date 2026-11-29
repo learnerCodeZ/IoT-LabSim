@@ -11,7 +11,12 @@ import { fileURLToPath } from 'node:url'
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const ROOT_DIR = path.resolve(__dirname, '..')
 const OUT_DIR = path.join(ROOT_DIR, 'public', 'real-sources')
-const REF_ROOT = process.argv[2] || 'D:\\MYCODE\\03-识别技术及应用'
+const REF_ROOT = process.argv[2] || process.env.FTABLE_REF_ROOT
+
+if (!REF_ROOT || !fs.existsSync(REF_ROOT)) {
+  console.error('用法: node scripts/sync-real-sources.mjs <官方资料根目录>  (或设置环境变量 FTABLE_REF_ROOT)')
+  process.exit(1)
+}
 
 const utf8Fatal = new TextDecoder('utf-8', { fatal: true })
 const gb18030 = new TextDecoder('gb18030')

@@ -63,10 +63,10 @@ export function stepCpu(cpu: ReturnType<typeof newCpu>) {
 }
 
 export type Course = 'zigbee' | 'rfid' | 'sensor'
-export type Module = 'coordinator' | 'node' | 'reader' | 'tag' | 'low' | 'uhf' | 'activeReader' | 'activeTag' | 'fingerprint' | 'barcode'
+export type Module = 'coordinator' | 'node'
 export const courseModules: Record<Course, Module[]> = {
   zigbee: ['coordinator', 'node'],
-  rfid: ['low', 'reader', 'uhf', 'activeReader', 'activeTag', 'fingerprint', 'barcode', 'tag'],
+  rfid: [],
   sensor: [],
 }
 
@@ -74,14 +74,6 @@ export const slotIds = ['SL01T', 'SL02T', 'SL03T', 'SL04T', 'SL05T', 'SL06T', 'S
 export const moduleNames: Record<Module, string> = {
   coordinator: 'ZigBee 协调器',
   node: 'ZigBee 终端节点',
-  reader: '13.56M 高频模块',
-  tag: '13.56 MHz 标签',
-  low: '125K 低频模块',
-  uhf: '900M 超高频模块',
-  activeReader: '2.4G 有源阅读器',
-  activeTag: '2.4G 有源标签模块',
-  fingerprint: '智能指纹识别模块',
-  barcode: '智能条码识别模块',
 }
 
 export function newCourse() {
@@ -91,7 +83,7 @@ export function newCourse() {
 export type CourseState = ReturnType<typeof newCourse>
 
 export function installModule(course: Course, state: CourseState, module: Module, slot: string) {
-  if (state.power || !slotIds.includes(slot) || !courseModules[course].includes(module) || module === 'tag') {
+  if (state.power || !slotIds.includes(slot) || !courseModules[course].includes(module)) {
     return false
   }
   for (const key of Object.keys(state.slots)) {
@@ -119,14 +111,4 @@ export function runNetwork(state: CourseState, action: 'start' | 'join' | 'send'
   if (state.network !== 2) return '请先让终端入网。'
   state.received = '温度 24.5 °C'
   return '收到演示数据：温度 24.5 °C。'
-}
-
-export function readTag(state: CourseState, tagNear: boolean) {
-  if (!state.power || !hasModule(state, 'reader')) return '请安装读写器并上电。'
-  if (!tagNear) {
-    state.received = ''
-    return '未检测到标签。'
-  }
-  state.received = '04 A1 B2 C3'
-  return '识别成功，已读取演示 UID。'
 }
