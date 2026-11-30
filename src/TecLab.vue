@@ -1,10 +1,12 @@
 <script setup lang="ts">
-import { computed, reactive, ref } from 'vue'
+import { computed, defineAsyncComponent, reactive, ref } from 'vue'
 import TecBoard from './TecBoard.vue'
 import { aluOperations, evaluateAlu, hex, newCpu, program, stepCpu } from './simulation'
 import type { AluOperation, Cable } from './simulation'
 
-const view = ref<'bench' | 'host'>('bench')
+const TecXpStudio = defineAsyncComponent(() => import('./tec-xp/TecXpStudio.vue'))
+
+const view = ref<'studio' | 'bench' | 'host'>('studio')
 const zoom = ref(100)
 const a = ref(0)
 const b = ref(0)
@@ -83,20 +85,27 @@ function runCpu() {
 </script>
 
 <template>
-  <div class="workspace">
+  <div class="workspace tec-workspace">
     <header class="workspace-header">
       <div>
-        <p class="eyebrow">计算机组成原理</p>
-        <h1>TEC-XP-II 实验台</h1>
-        <p class="subheading">脱机运算器与上位机单步练习</p>
+        <p class="eyebrow">计算机组成原理与系统结构</p>
+        <h1>TEC-XP-Ⅱ 实验台</h1>
+        <p class="subheading">
+          {{ view === 'studio'
+            ? '清华大学 TEC-XP-Ⅱ 1:1 实板仿真（四值自由连线 · 4×AM2901 · AM2910 · LC4256V 微程序/ABEL 烧录 · LFEC3E · WinPc-Ec16 · 11 套实验全覆盖）'
+            : '精简教学原型 · 脱机运算器与上位机单步练习' }}
+        </p>
       </div>
       <div class="segmented" role="group" aria-label="计组工作区">
-        <button :aria-pressed="view === 'bench'" @click="view = 'bench'">实验箱</button>
-        <button :aria-pressed="view === 'host'" @click="view = 'host'">上位机</button>
+        <button :aria-pressed="view === 'studio'" @click="view = 'studio'">完整自由连线实验台</button>
+        <button :aria-pressed="view === 'bench'" @click="view = 'bench'">精简原型(实验箱)</button>
+        <button :aria-pressed="view === 'host'" @click="view = 'host'">精简上位机</button>
       </div>
     </header>
 
-    <div v-if="view === 'bench'" class="lab-layout">
+    <TecXpStudio v-if="view === 'studio'" />
+
+    <div v-else-if="view === 'bench'" class="lab-layout">
       <section class="card bench-card" aria-labelledby="tec-board-heading">
         <div class="card-header">
           <div>

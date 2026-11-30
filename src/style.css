@@ -13,22 +13,22 @@
 
 *, *::before, *::after { box-sizing: border-box; }
 body { margin: 0; min-width: 300px; }
-button:where(:not(.ftable-rfid-root *)), select:where(:not(.ftable-rfid-root *)) { font: inherit; color: inherit; }
-button:where(:not(.ftable-rfid-root *)), select:where(:not(.ftable-rfid-root *)) {
+button:where(:not(.ftable-rfid-root *, .tec-xp-root *)), select:where(:not(.ftable-rfid-root *, .tec-xp-root *)) { font: inherit; color: inherit; }
+button:where(:not(.ftable-rfid-root *, .tec-xp-root *)), select:where(:not(.ftable-rfid-root *, .tec-xp-root *)) {
   min-height: 38px;
   border: 1px solid var(--border);
   border-radius: 7px;
   background: var(--surface);
   padding: 7px 11px;
 }
-button:where(:not(.ftable-rfid-root *)) { cursor: pointer; }
-button:where(:not(.ftable-rfid-root *)):hover:not(:disabled), button:where(:not(.ftable-rfid-root *))[aria-pressed="true"] { background: var(--soft-green); border-color: #a1bea0; }
-button:where(:not(.ftable-rfid-root *)):disabled { opacity: .55; cursor: default; }
+button:where(:not(.ftable-rfid-root *, .tec-xp-root *)) { cursor: pointer; }
+button:where(:not(.ftable-rfid-root *, .tec-xp-root *)):hover:not(:disabled), button:where(:not(.ftable-rfid-root *, .tec-xp-root *))[aria-pressed="true"] { background: var(--soft-green); border-color: #a1bea0; }
+button:where(:not(.ftable-rfid-root *, .tec-xp-root *)):disabled { opacity: .55; cursor: default; }
 :focus-visible { outline: 2px solid #298254; outline-offset: 3px; }
 a { color: inherit; }
-h1:where(:not(.ftable-rfid-root *)), h2:where(:not(.ftable-rfid-root *)), p:where(:not(.ftable-rfid-root *)), ol:where(:not(.ftable-rfid-root *)), dl:where(:not(.ftable-rfid-root *)), dd:where(:not(.ftable-rfid-root *)) { margin: 0; }
-h1:where(:not(.ftable-rfid-root *)) { font-size: clamp(1.7rem, 4vw, 2.8rem); letter-spacing: -.045em; line-height: 1.16; }
-h2:where(:not(.ftable-rfid-root *)) { font-size: 1.05rem; line-height: 1.4; }
+h1:where(:not(.ftable-rfid-root *, .tec-xp-root *)), h2:where(:not(.ftable-rfid-root *, .tec-xp-root *)), p:where(:not(.ftable-rfid-root *, .tec-xp-root *)), ol:where(:not(.ftable-rfid-root *, .tec-xp-root *)), dl:where(:not(.ftable-rfid-root *, .tec-xp-root *)), dd:where(:not(.ftable-rfid-root *, .tec-xp-root *)) { margin: 0; }
+h1:where(:not(.ftable-rfid-root *, .tec-xp-root *)) { font-size: clamp(1.7rem, 4vw, 2.8rem); letter-spacing: -.045em; line-height: 1.16; }
+h2:where(:not(.ftable-rfid-root *, .tec-xp-root *)) { font-size: 1.05rem; line-height: 1.4; }
 [inert] .svg-control { cursor: default; }
 .skip-link { position: fixed; z-index: 2; left: 12px; top: 12px; padding: 8px; background: var(--surface); transform: translateY(-200%); }
 .skip-link:focus { transform: translateY(0); }
@@ -215,11 +215,11 @@ h2:where(:not(.ftable-rfid-root *)) { font-size: 1.05rem; line-height: 1.4; }
 .event-log li + li { border-top: 1px solid var(--border); margin-top: 5px; padding-top: 5px; }
 
 @media (min-width: 941px) {
-  .ftable-workspace { width: min(1600px, 100%); padding: 16px clamp(16px, 2vw, 32px); }
-  .ftable-workspace .workspace-header { align-items: center; margin-bottom: 12px; }
-  .ftable-workspace .workspace-header h1 { font-size: 1.5rem; }
-  .ftable-workspace .workspace-header .eyebrow { margin-bottom: 2px; }
-  .ftable-workspace .workspace-header .subheading { margin-top: 3px; font-size: .875rem; }
+  .ftable-workspace, .tec-workspace { width: min(1640px, 100%); padding: 16px clamp(16px, 2vw, 32px); }
+  .ftable-workspace .workspace-header, .tec-workspace .workspace-header { align-items: center; margin-bottom: 12px; }
+  .ftable-workspace .workspace-header h1, .tec-workspace .workspace-header h1 { font-size: 1.5rem; }
+  .ftable-workspace .workspace-header .eyebrow, .tec-workspace .workspace-header .eyebrow { margin-bottom: 2px; }
+  .ftable-workspace .workspace-header .subheading, .tec-workspace .workspace-header .subheading { margin-top: 3px; font-size: .875rem; }
   .ftable-layout { grid-template-columns: minmax(0, 1.25fr) minmax(155px, .34fr) minmax(330px, .95fr); grid-template-rows: minmax(0, 1fr); gap: 12px; height: max(380px, calc(100dvh - 165px)); align-items: stretch; }
   .ftable-layout > .bench-card { grid-column: 1; grid-row: 1; display: flex; flex-direction: column; min-height: 0; }
   .ftable-layout > .controls { grid-column: 2; grid-row: 1; max-height: none; align-content: start; overflow-y: auto; gap: 8px; padding: 12px; }
