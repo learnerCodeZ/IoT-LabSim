@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, reactive, ref } from 'vue'
-import { courseModules, hasModule, installModule, moduleNames, newCourse, runNetwork } from './simulation'
+import { courseModules, hasModule, installModule, moduleNames, newCourse } from './simulation'
 import type { Course, Module } from './simulation'
 import FTableRfidStudio from './ftable-rfid/FTableRfidStudio.vue'
+import FTableWirelessStudio from './ftable-wireless/FTableWirelessStudio.vue'
 
 const course = ref<Course>('rfid')
 const states = reactive({ zigbee: newCourse(), rfid: newCourse(), sensor: newCourse() })
@@ -72,12 +73,14 @@ function dropModule(event: DragEvent, slot: string) {
         <p class="subheading">
           {{ course === 'rfid'
             ? 'SeaIOT-FTable-02 · 3号识别实验箱（真协议 CRC8 · 虚拟 J-Link 烧录 · 实板源码研习 · 31 项全实验）'
-            : '在同一底座上切换课程、装配模块和观察结果' }}
+            : course === 'zigbee'
+              ? 'SeaIOT-FTable-02 · 2号无线通信实验箱（WiFi · BLE · ZigBee · LoRa · NB-IoT · 4G · 实板源码 · 41 项全实验）'
+              : '在同一底座上切换课程、装配模块和观察结果' }}
         </p>
       </div>
       <label class="field course-picker">科目
         <select v-model="course" @change="selected = null">
-          <option value="zigbee">物联网通信技术（X号实验箱）</option>
+          <option value="zigbee">物联网通信技术（2号实验箱）</option>
           <option value="rfid">RFID 原理与应用（3号实验箱）</option>
           <option value="sensor">传感器原理与应用（X号实验箱）</option>
         </select>
@@ -85,12 +88,13 @@ function dropModule(event: DragEvent, slot: string) {
     </header>
 
     <FTableRfidStudio v-if="course === 'rfid'" />
+    <FTableWirelessStudio v-else-if="course === 'zigbee'" />
 
     <div v-else class="lab-layout ftable-layout">
       <section class="card bench-card" aria-labelledby="ftable-heading">
         <div class="card-header">
           <div>
-            <h2 id="ftable-heading">{{ course === 'zigbee' ? 'ZigBee 组网' : '传感器原理与应用' }}</h2>
+            <h2 id="ftable-heading">传感器原理与应用</h2>
             <p class="caption">教学原型 · 安装规则与操作流程待实机核验</p>
           </div>
           <button :aria-pressed="state.power" @click="togglePower">
@@ -159,7 +163,7 @@ function dropModule(event: DragEvent, slot: string) {
 
       <aside class="card controls">
         <h2>模块库</h2>
-        <p class="caption" aria-live="polite">{{ course === 'zigbee' ? '物联网通信技术 · ZigBee 实验模块' : '传感器原理与应用 · 模块待补充' }}</p>
+        <p class="caption" aria-live="polite">传感器原理与应用 · 模块待补充</p>
         <div class="module-list">
           <button v-for="module in courseModules[course]" :key="module"
             :draggable="!state.power" :disabled="state.power"
@@ -182,19 +186,7 @@ function dropModule(event: DragEvent, slot: string) {
         </div>
         <div class="ftable-host-content">
         <div class="ftable-host-operation">
-        <div v-if="course === 'zigbee'" class="workflow">
-          <h3>无线通信实验</h3>
-          <ol class="instructions">
-            <li>装入协调器和终端节点，打开底座电源。</li>
-            <li>启动协调器，终端入网后发送示例数据。</li>
-          </ol>
-          <div class="button-row">
-            <button @click="log(runNetwork(state, 'start'))">建网</button>
-            <button @click="log(runNetwork(state, 'join'))">终端入网</button>
-            <button class="primary" @click="log(runNetwork(state, 'send'))">发送数据</button>
-          </div>
-        </div>
-        <div v-else class="workflow">
+        <div class="workflow">
           <label class="field">CC2530 传感器技术
             <select v-model="sensorExperiment">
               <option v-for="experiment in sensorExperiments" :key="experiment">{{ experiment }}</option>
@@ -204,10 +196,6 @@ function dropModule(event: DragEvent, slot: string) {
         </div>
         </div>
         <div class="ftable-host-output">
-        <div v-if="course === 'zigbee'" class="result">
-          <span>协调器回显</span>
-          <strong>{{ state.received || (state.network ? 'Network OK' : '—') }}</strong>
-        </div>
         <div class="event-log" role="log" aria-label="实验日志">
           <p v-if="!state.log.length" class="caption">暂无操作记录</p>
           <ol v-else><li v-for="(message, index) in state.log" :key="index">{{ message }}</li></ol>
