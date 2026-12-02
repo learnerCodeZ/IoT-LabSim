@@ -5,7 +5,7 @@ import { MachController } from './chips/machController.ts'
 import { TTL_LIBRARY } from './chips/ttlLibrary.ts'
 import { Usart8251 } from './chips/usart8251.ts'
 import { DEFAULT_MAP_ROM, DEFAULT_MICROCODE } from './microcode.ts'
-import { NetlistSolver } from './netlist.ts'
+import { NetlistSolver, type NetSolveResult } from './netlist.ts'
 import {
   binN,
   bitToLogic,
@@ -484,7 +484,7 @@ export class TecXpSimulator {
     }
 
     let prevPinValues: Record<string, LogicVal> = { ...s.pinValues }
-    let finalRes = this.netlist.resolve({}, true)
+    let finalRes: NetSolveResult | null = null
     let converged = false
 
     for (let iter = 0; iter < 8; iter++) {
@@ -788,6 +788,7 @@ export class TecXpSimulator {
       }
     }
 
+    if (!finalRes) return
     s.pinValues = finalRes.pinValues
     s.conflicts = finalRes.conflicts
     s.shortCircuit = finalRes.shortCircuit

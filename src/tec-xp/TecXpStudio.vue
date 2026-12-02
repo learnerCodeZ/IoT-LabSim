@@ -120,9 +120,19 @@ function scheduleSave() {
   }, 350)
 }
 
+function flushSave() {
+  if (saveTimer) {
+    clearTimeout(saveTimer)
+    saveTimer = null
+  }
+  sim.saveToLocalStorage()
+}
+
 watch(
   () => [
     state.wires.length,
+    state.wires[state.wires.length - 1]?.id ?? '',
+    ...state.dataSwitches,
     state.mainPower,
     state.sw1Mach,
     state.sw2Am2910,
@@ -133,8 +143,11 @@ watch(
     state.linkMode,
     state.machMode,
     state.zif.IC1.chipType,
+    state.zif.IC1.locked,
     state.zif.IC2.chipType,
+    state.zif.IC2.locked,
     state.zif.IC3.chipType,
+    state.zif.IC3.locked,
   ],
   scheduleSave,
 )
@@ -146,11 +159,13 @@ onMounted(() => {
   } else {
     getTecExperimentById('exp1').autoSetup(sim)
   }
+  window.addEventListener('beforeunload', flushSave)
 })
 
 onUnmounted(() => {
   terminal.stopRunning()
-  if (saveTimer) clearTimeout(saveTimer)
+  window.removeEventListener('beforeunload', flushSave)
+  flushSave()
   if (toastTimer) clearTimeout(toastTimer)
 })
 </script>
